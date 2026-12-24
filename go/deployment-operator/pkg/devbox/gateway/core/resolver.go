@@ -49,12 +49,16 @@ func (g *Gateway) instanceInfo(ctx context.Context, inst *Instance) (*egress.Ins
 		AllowedRepositories: slices.Clone(req.GetAllowedRepositories()),
 		HTTPAllowlist:       slices.Clone(runner.HTTPAllowlist),
 		ConsoleHost:         hostOf(g.cfg.ConsoleURL),
+		ConsoleSignIn:       req.GetConsoleSignIn(),
 		AgentBilling:        map[string]string{},
 		CloudIdentityHosts:  slices.Clone(runner.CloudIdentityHosts),
 		Checkouts:           inst.aggregate.GetCheckouts(),
 	}
 	for _, a := range req.GetAgents() {
 		info.AgentBilling[a.GetAgent().String()] = a.GetBilling().String()
+		if a.GetAgent() == devboxv1.AgentType_AGENT_TYPE_AGY && a.GetBilling() == devboxv1.BillingMode_BILLING_MODE_API_KEY {
+			info.GeminiModels = slices.Clone(a.GetProxyModels().GetModels())
+		}
 	}
 	repos := slices.Clone(req.GetAllowedRepositories())
 	for _, r := range req.GetRepositories() {

@@ -62,7 +62,8 @@ const HeaderWorkbenchSelectSC = styled.div({
   width: 'fit-content',
 })
 
-const HeaderWorkbenchSelectButtonSC = styled(SelectButton)<{
+// also the Infra button's, so the header's two mode buttons match
+export const HeaderWorkbenchSelectButtonSC = styled(SelectButton)<{
   $showAnimation: boolean
 }>(({ theme, $showAnimation }) => ({
   width: 'auto',

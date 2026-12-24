@@ -2,6 +2,7 @@ import {
   Button,
   Chip,
   CloseIcon,
+  ExpandIcon,
   Code,
   CodeEditor,
   IconFrame,
@@ -21,10 +22,13 @@ export function DevboxFileViewer({
   api,
   path,
   onClose,
+  onExpand,
 }: {
   api: DevboxWorkspaceApi
   path: string
   onClose: () => void
+  // shown in the side panel: moves it to the main view
+  onExpand?: () => void
 }) {
   const [file, setFile] = useState<Nullable<DevboxFileContent>>(null)
   const [error, setError] = useState<Nullable<Error>>(null)
@@ -126,6 +130,15 @@ export function DevboxFileViewer({
           >
             Reload
           </Button>
+          {onExpand && (
+            <IconFrame
+              clickable
+              aria-label="Open in main view"
+              icon={<ExpandIcon />}
+              onClick={onExpand}
+              tooltip="Open in main view"
+            />
+          )}
           <IconFrame
             clickable
             aria-label="Close file"

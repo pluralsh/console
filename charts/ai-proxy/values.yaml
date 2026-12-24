@@ -24,15 +24,37 @@ config:
   # Configure the service account with IRSA or another supported AWS workload identity when enabled.
   mantleSigV4: false
   # OpenAI model prefixes routed to Bedrock Mantle when authentication is configured.
+  # Mantle wins over Azure when both overlays are enabled and a prefix matches both.
   bedrockMantleModelPrefixes:
     - gpt-5.6
     - gpt-6
+  # Azure OpenAI resource endpoint, for example https://example.openai.azure.com.
+  # Chat and responses for the prefixes below are routed here when the API key is set.
+  azureOpenAIEndpoint: ""
+  azureOpenAIModelPrefixes:
+    - gpt-5.6
+    - gpt-6
+  # Embedding models routed to Azure OpenAI. Mantle and Vertex do not receive embeddings.
+  azureOpenAIEmbeddingPrefixes:
+    - text-embedding-3
+  # GCP project and location for Vertex AI chat completions.
+  # Location global uses aiplatform.googleapis.com. Other locations use {location}-aiplatform.googleapis.com.
+  vertexProject: ""
+  vertexLocation: ""
+  vertexModelPrefixes:
+    - gemini-3
+  # Maximum request body buffered to choose an upstream. Larger requests are rejected.
+  maxRequestBodyBytes: 10485760
 
 secrets:
   token: ~
   serviceAccount: ~
   # Amazon Bedrock Mantle API key. Enables routing of configured model prefixes.
   bedrockMantleKey: ~
+  # Azure OpenAI API key. Enables routing of configured Azure model prefixes.
+  azureOpenAIKey: ~
+  # GCP service account JSON. Enables routing of configured Vertex model prefixes.
+  vertexServiceAccount: ~
 
 # AI Proxy container args
 # Note: It can override config.provider and config.providerHost

@@ -9,6 +9,7 @@ import { GqlError } from 'components/utils/Alert.tsx'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders.tsx'
 import {
   AwaitingReviewAgentRunFragment,
+  AwaitingReviewDevboxInstanceFragment,
   AwaitingReviewStackFragment,
   AwaitingReviewWorkbenchActivityFragment,
 } from 'generated/graphql'
@@ -17,6 +18,7 @@ import isEmpty from 'lodash/isEmpty'
 import { ComponentProps } from 'react'
 import { useTheme } from 'styled-components'
 import { AwaitingReviewAgentRunItem } from './AwaitingReviewAgentRunItem'
+import { AwaitingReviewDevboxItem } from './AwaitingReviewDevboxItem'
 import { AwaitingReviewItem } from './AwaitingReviewItem'
 import { AwaitingReviewWorkbenchActivityItem } from './AwaitingReviewWorkbenchActivityItem'
 import { Overline } from 'components/cd/utils/PermissionsModal'
@@ -25,6 +27,7 @@ export function AwaitingReviewPanel({
   stacks,
   agentRuns,
   activities,
+  devboxes,
   loading,
   error,
   onClose,
@@ -33,13 +36,17 @@ export function AwaitingReviewPanel({
   stacks: AwaitingReviewStackFragment[]
   agentRuns: AwaitingReviewAgentRunFragment[]
   activities: AwaitingReviewWorkbenchActivityFragment[]
+  devboxes: AwaitingReviewDevboxInstanceFragment[]
   loading: boolean
   error?: ApolloError
   onClose: () => void
 }) {
   const theme = useTheme()
   const hasItems =
-    !isEmpty(stacks) || !isEmpty(agentRuns) || !isEmpty(activities)
+    !isEmpty(stacks) ||
+    !isEmpty(agentRuns) ||
+    !isEmpty(activities) ||
+    !isEmpty(devboxes)
 
   return (
     <Card
@@ -102,6 +109,13 @@ export function AwaitingReviewPanel({
           </div>
         ) : (
           <>
+            {devboxes.map((instance) => (
+              <AwaitingReviewDevboxItem
+                key={instance.id}
+                instance={instance}
+                onNavigate={onClose}
+              />
+            ))}
             {activities.map((activity) => (
               <AwaitingReviewWorkbenchActivityItem
                 key={activity.id}

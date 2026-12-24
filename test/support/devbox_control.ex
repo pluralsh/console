@@ -17,9 +17,13 @@ defmodule Console.Devboxes.Control.Test do
   @impl true
   def delete_snapshot(_), do: :ok
   @impl true
+  def rebase_instance(_, _), do: {:ok, %{accepted: true}}
+  @impl true
   def set_agent_billing(_, _), do: :ok
   @impl true
   def push_credential(_, _), do: :ok
+  @impl true
+  def set_console_sign_in(_, _), do: :ok
   @impl true
   def create_thread(_, _, _), do: {:ok, %{session_id: "sess-#{Console.rand_alphanum(8)}"}}
   @impl true

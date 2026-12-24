@@ -76,12 +76,12 @@ defmodule ConsoleWeb.Router do
   end
 
   scope "/ext" do
-    ## the workbench MCP, also served here so agents on remote clusters reach it through the external host
-    ## when the console's own host is private (the /mcp mount stays for URLs already handed out)
+    ## the workbench MCP, also served here so agents on remote clusters reach it through the external host when the
+    ## console's own host is private.  Only scoped to a live agent run or devbox instance here (see the plug).
     scope "/mcp", ConsoleWeb do
       pipe_through [:mcp]
 
-      forward "/workbench", Plugs.WorkbenchMCP
+      forward "/workbench", Plugs.WorkbenchMCP, ext: true
     end
 
     ## federation: these authenticate with service account tokens themselves

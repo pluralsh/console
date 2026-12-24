@@ -159,6 +159,8 @@ export const docsStructure: DocSection[] = [
               },
               { path: 'egress', title: 'Egress rules' },
               { path: 'integrations', title: 'Integrations' },
+              { path: 'environment-images', title: 'Environment images' },
+              { path: 'updates', title: 'How devbox updates work' },
             ],
           },
           { path: 'configuration', title: 'Setting up a workbench' },
@@ -500,6 +502,16 @@ export const redirects = [
   {
     source: '/plural-features/devboxes',
     destination: '/plural-features/workbenches/devboxes',
+    permanent: true,
+  },
+  {
+    source: '/plural-features/devboxes/environment-images',
+    destination: '/plural-features/workbenches/devboxes/environment-images',
+    permanent: true,
+  },
+  {
+    source: '/plural-features/devboxes/updates',
+    destination: '/plural-features/workbenches/devboxes/updates',
     permanent: true,
   },
   {

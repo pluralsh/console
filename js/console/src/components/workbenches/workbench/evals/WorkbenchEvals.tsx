@@ -113,7 +113,6 @@ export function WorkbenchEvals() {
 
   return (
     <WorkbenchPageLayout
-      showEditWorkbenchButton={false}
       sidebar={{
         kind: 'custom',
         content: (

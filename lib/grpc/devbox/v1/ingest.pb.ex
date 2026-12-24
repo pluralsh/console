@@ -221,6 +221,11 @@ defmodule Devbox.V1.ReportInstanceStatusRequest do
   field :generation, 11, type: :uint64
   field :index_reset, 12, type: :bool, json_name: "indexReset"
   field :crash, 13, type: :string
+  field :daemon_version, 14, type: :string, json_name: "daemonVersion"
+  field :rebase_state, 15, type: Devbox.V1.RebaseState, json_name: "rebaseState", enum: true
+  field :rebase_message, 16, type: :string, json_name: "rebaseMessage"
+  field :rebase_revision, 17, type: :int64, json_name: "rebaseRevision"
+  field :update_deadline, 18, type: Google.Protobuf.Timestamp, json_name: "updateDeadline"
 end
 
 defmodule Devbox.V1.ReportInstanceStatusResponse do

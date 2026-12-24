@@ -38,12 +38,13 @@ const (
 
 // authzServer is devbox-egress-authz, the Envoy ext_proc atenet-egress runs after its own policy (section 4.7). For
 // devbox actors it allows a request on an SCM host only when it can be tied to an allowlisted repository, and it
-// reports PRs created outside the devbox MCP (section 4.10). Requests from other actors, and requests to hosts that
-// aren't SCM hosts, pass untouched.
+// reports PRs created outside the devbox MCP (section 4.10). It also restricts direct Gemini keys to model generation.
 type authzServer struct {
 	extprocv3.UnimplementedExternalProcessorServer
 
 	actors *actorCache
+	// creds mints the instance's console credential for console sign-in boxes (see consoleSignIn)
+	creds  *credentialCache
 	gitlab *gitlabResolver
 	ingest devboxv1.IngestClient
 	log    logr.Logger
@@ -118,6 +119,53 @@ func (s *authzServer) Process(stream extprocv3.ExternalProcessor_ProcessServer) 
 	}
 }
 
+// ConsoleInstanceHeader names the devbox instance a console-host request came from. Egress overwrites it on
+// every console request from a box, so console can hold a user's own sign-in arriving from a box (in a header, a
+// session or a websocket's params) to the instance's owner and opt-in; a client elsewhere sending it only
+// restricts itself.
+const ConsoleInstanceHeader = "x-plural-devbox-instance"
+
+// consoleRequest tags a console-host request with its instance. Without the owner's console sign-in opt-in,
+// Substrate has already replaced its Authorization with the instance's console credential. With it, Substrate
+// injects nothing for the host (see BuildPolicy), so here the box's own clients, which send the placeholder, get
+// that credential, while any other Authorization (a sign-in made in the box's browser, say) passes through for
+// console to check.
+func (s *authzServer) consoleRequest(ctx context.Context, info *InstanceInfo, headers map[string]string) *extprocv3.ProcessingResponse {
+	set := []*corev3.HeaderValueOption{overwriteHeader(ConsoleInstanceHeader, info.InstanceID)}
+	if info.ConsoleSignIn && isPlaceholderAuthorization(headers["authorization"]) {
+		if s.creds == nil {
+			return immediate(typev3.StatusCode_ServiceUnavailable, "no console credential for this devbox")
+		}
+		cred, err := s.creds.get(ctx, credKey{instanceID: info.InstanceID, kind: KindConsole})
+		if err != nil {
+			s.log.V(1).Info("console credential unavailable", "instance", info.InstanceID, "error", err)
+			return immediate(typev3.StatusCode_ServiceUnavailable, "can't get this devbox's console credential right now; retry shortly")
+		}
+		set = append(set, overwriteHeader("authorization", string(cred.value)))
+	}
+	return &extprocv3.ProcessingResponse{Response: &extprocv3.ProcessingResponse_RequestHeaders{
+		RequestHeaders: &extprocv3.HeadersResponse{Response: &extprocv3.CommonResponse{
+			HeaderMutation: &extprocv3.HeaderMutation{SetHeaders: set},
+		}},
+	}}
+}
+
+// the box's clients ask for the instance's credential with the placeholder (harness.PlaceholderKey), which
+// Substrate would otherwise replace; anything else is someone's own credential
+func isPlaceholderAuthorization(v string) bool {
+	return v != "" && strings.Contains(v, devboxPlaceholder)
+}
+
+// devboxPlaceholder mirrors harness.PlaceholderKey, which the gateway can't import
+const devboxPlaceholder = "plural-devbox-placeholder"
+
+func overwriteHeader(key, value string) *corev3.HeaderValueOption {
+	return &corev3.HeaderValueOption{
+		Header:       &corev3.HeaderValue{Key: key, RawValue: []byte(value)},
+		AppendAction: corev3.HeaderValueOption_OVERWRITE_IF_EXISTS_OR_ADD,
+	}
+}
+
 func continueRequest() *extprocv3.ProcessingResponse {
 	return &extprocv3.ProcessingResponse{Response: &extprocv3.ProcessingResponse_RequestHeaders{
 		RequestHeaders: &extprocv3.HeadersResponse{},
@@ -159,15 +207,36 @@ func (s *authzServer) onRequestHeaders(ctx context.Context, req *extprocv3.Proce
 	if host == "" {
 		host = normalizeHost(headers["host"])
 	}
+	loginHost := host == agyUserInfoHost || host == agyLicenseHost
+	if err == nil && !info.Golden && host != "" && host == normalizeHost(info.ConsoleHost) {
+		return s.consoleRequest(ctx, info, headers), followUp{}
+	}
 	if err != nil {
-		// Fail closed for devbox SCM traffic only; we can't tell which it is without the instance, so deny SCM
-		// lookalikes and let everything else through.
-		if scmpath.ProviderForHost(host, nil) != scmpath.Unknown {
+		// Without the instance we cannot evaluate SCM or Google policy.
+		if loginHost || host == geminiAPIHost || scmpath.ProviderForHost(host, nil) != scmpath.Unknown {
 			return immediate(typev3.StatusCode_ServiceUnavailable, "can't resolve this devbox instance right now; retry shortly"), followUp{}
 		}
 		return continueRequest(), followUp{}
 	}
 
+	if loginHost && subscriptionBilling(info.AgentBilling, "agy") && !runnerAllowsHTTPS(info, host) {
+		if !allowedAgyLoginRequest(host, headers) {
+			return immediate(typev3.StatusCode_Forbidden, "only Antigravity account and license lookups are allowed on this host"), followUp{}
+		}
+		return continueRequest(), followUp{}
+	}
+
+	if host == geminiAPIHost && billsTo(info.AgentBilling, "agy", "api_key") {
+		if !allowedGeminiRequest(info.GeminiModels, headers[":method"], headers[":path"]) {
+			return immediate(typev3.StatusCode_Forbidden, "the runner does not allow this Gemini model or operation"), followUp{}
+		}
+		return continueRequest(), followUp{}
+	}
+
+	return s.authorizeSCM(ctx, info, identity, host, headers)
+}
+
+func (s *authzServer) authorizeSCM(ctx context.Context, info *InstanceInfo, identity, host string, headers map[string]string) (*extprocv3.ProcessingResponse, followUp) {
 	provider, ok := scmProviderFor(info, host)
 	if !ok {
 		return continueRequest(), followUp{}
@@ -384,6 +453,21 @@ func actorSPIFFEID(id string) string {
 	return strings.Replace(id, "/worker-for-actor/", "/actor/", 1)
 }
 
+// The CLI sends no query or overrides. Never grant general Google API access
+// (including Drive or Storage uploads) to complete account sign-in.
+func allowedAgyLoginRequest(host string, headers map[string]string) bool {
+	if headers[":scheme"] != SchemeHTTPS || headers[":method"] != http.MethodGet || headers["x-http-method-override"] != "" {
+		return false
+	}
+	switch host {
+	case agyUserInfoHost:
+		return headers[":path"] == "/oauth2/v2/userinfo"
+	case agyLicenseHost:
+		return headers[":path"] == "/v1beta:fetchLicenses"
+	}
+	return false
+}
+
 func stripQuery(p string) string {
 	if i := strings.IndexAny(p, "?#"); i >= 0 {
 		return p[:i]
@@ -502,4 +586,22 @@ func (g *gitlabResolver) resolve(ctx context.Context, info *InstanceInfo, host, 
 		return "", err
 	}
 	return v.(string), nil
+}
+
+// Match the ACP model selector to the observed Gemini API route. The CLI
+// sends reasoning effort separately. Background calls follow the same policy.
+func allowedGeminiRequest(models []string, method, rawPath string) bool {
+	if method != http.MethodPost {
+		return false
+	}
+	path, _, _ := strings.Cut(rawPath, "?")
+	for _, name := range models {
+		if name == "gemini-3.1-pro" {
+			name = "gemini-3.1-pro-preview"
+		}
+		if strings.HasPrefix(name, "gemini-") && path == "/v1beta/models/"+name+":streamGenerateContent" {
+			return true
+		}
+	}
+	return false
 }

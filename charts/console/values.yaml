@@ -103,6 +103,8 @@ console:
     homepage: clusters
     # refreshTokenExpiry is used to configure the refresh token expiry time.  Use a duration string like ``7d``, ``1h`` etc to set the expiry,.
     refreshTokenExpiry: 7d
+    # jitMaxDuration caps how long a temporary (just in time) kubernetes credential's jwt lasts, as a duration like ``30m`` or ``1h``.  Defaults to 1h.
+    jitMaxDuration: ~
     # oidcSync is used to configure whether oidc group claims full sync or not in the db.  Use ``full`` to enable full sync.
     oidcSync: upsert
     # defaultProjectName is used to configure the default project name.
@@ -288,10 +290,15 @@ secrets:
 # kubernetes secret; the console crashes at boot if the secret cannot be fetched.
 # Authentication is federated only (IRSA/pod identity, GKE workload identity or external_account federation, AKS
 # workload identity, vault kubernetes auth) so annotate the service account accordingly.
-# When enabled, secrets unset in `secrets.*` are backfilled with placeholders in the kubernetes secret, which the
-# console treats as unset.  When disabled (default) the chart and the kubernetes-first loading are unchanged.
+# When enabled, secrets in `secrets.*` still ship in the kubernetes secret for backwards compatibility.  Also set
+# `secretStore.consolidate: true` to stop shipping them: any left unset in `secrets.*` are backfilled with placeholders
+# in the kubernetes secret, which the console treats as unset.  When disabled (default) the chart and the
+# kubernetes-first loading are unchanged.
 secretStore:
   enabled: false
+  # opt in to removing the store managed secrets from the kubernetes secret (requires enabled).  Only set this once the
+  # external secret holds every value, as unset `secrets.*` entries are replaced by placeholders.
+  consolidate: false
   # aws | gcp | azure | vault
   provider: ~
   # aws: secret name or arn.  gcp: projects/<p>/secrets/<s>[/versions/<v>] or a bare name.
@@ -1221,6 +1228,9 @@ kas:
         allowInsecureImages: true
       redis:
         password: ""
+      # compatibility.openshift.adaptSecurityContext drops the fixed runAsUser/runAsGroup/fsGroup from redis' security
+      # contexts so OpenShift's restricted SCC can assign them. auto: only when security.openshift.io/v1 is detected,
+      # force: always, disabled: never. Scoped to redis only.
       compatibility:
         openshift:
           adaptSecurityContext: auto
@@ -1247,10 +1257,13 @@ kas:
         - sleep
       args:
         - infinity
+    # dhi.io/redis (Docker Hardened Image), vendored to ghcr.io/gcr.io/docker.io pluralsh/redis by
+    # .github/workflows/redis-vendor.yaml, bump the tag in both. The -dev variant is required: the start and health
+    # scripts need bash, and the runtime variant has no shell.
     image:
       registry: ghcr.io
-      repository: pluralsh/registry/bitnami/redis
-      tag: 7.4.2-debian-12-r5
+      repository: pluralsh/redis
+      tag: 7.4.12-debian13-dev
       digest: ""
       pullPolicy: IfNotPresent
       pullSecrets: [ ]
@@ -1319,18 +1332,24 @@ kas:
       resources: { }
       fips:
         openssl: ""
+      # ids match the DHI image's nonroot user. On OpenShift runAsUser/runAsGroup/fsGroup are dropped (see
+      # global.compatibility.openshift above), and the SCC assigns them. Elsewhere fsGroup is what makes the PVC writable.
       podSecurityContext:
         enabled: true
-        fsGroupChangePolicy: Always
+        fsGroupChangePolicy: OnRootMismatch
         sysctls: [ ]
         supplementalGroups: [ ]
-        fsGroup: 1001
+        fsGroup: 65532
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
       containerSecurityContext:
         enabled: true
         seLinuxOptions: { }
-        runAsUser: 1001
-        runAsGroup: 1001
+        runAsUser: 65532
+        runAsGroup: 65532
         runAsNonRoot: true
+        privileged: false
         allowPrivilegeEscalation: false
         readOnlyRootFilesystem: true
         seccompProfile:
@@ -1454,10 +1473,12 @@ kas:
       dhParamsFilename: ""
     metrics:
       enabled: false
+      # dhi.io/redis-exporter, vendored to pluralsh/redis-exporter like the redis image above. redis_exporter needs
+      # no shell, so the runtime (non -dev) DHI variant works.
       image:
-        registry: registry-1.docker.io
-        repository: bitnami/redis-exporter
-        tag: latest
+        registry: ghcr.io
+        repository: pluralsh/redis-exporter
+        tag: 1.100.0-debian13
         digest: ""
         pullPolicy: IfNotPresent
         pullSecrets: [ ]
@@ -1494,8 +1515,8 @@ kas:
       containerSecurityContext:
         enabled: true
         seLinuxOptions: { }
-        runAsUser: 1001
-        runAsGroup: 1001
+        runAsUser: 65532
+        runAsGroup: 65532
         runAsNonRoot: true
         allowPrivilegeEscalation: false
         readOnlyRootFilesystem: true

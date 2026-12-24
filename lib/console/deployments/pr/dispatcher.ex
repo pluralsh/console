@@ -95,7 +95,8 @@ defmodule Console.Deployments.Pr.Dispatcher do
         message: body,
         branch: base,
         identifier: slug,
-        draft: Keyword.get(opts, :draft, false)
+        draft: Keyword.get(opts, :draft, false),
+        adopt_existing: Keyword.get(opts, :adopt_existing, false)
       }, head, %{}, Keyword.get(opts, :labels) || [])
     end
   end

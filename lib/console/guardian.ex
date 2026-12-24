@@ -2,7 +2,7 @@ defmodule Console.Guardian do
   use Guardian, otp_app: :console
   import Console.Schema.Stack, only: [is_terminal: 1]
   require Logger
-  alias Console.Schema.{User, StackRun, AccessToken.Scope, Devbox, DevboxInstance}
+  alias Console.Schema.{User, Group, StackRun, AccessToken.Scope, Devbox, DevboxInstance}
   alias Console.Deployments.Stacks
   alias Console.JWT.Salt
   use Nebulex.Caching
@@ -27,9 +27,9 @@ defmodule Console.Guardian do
     |> Map.put("groups", groups(user))
     |> Salt.add(user.id)
     |> internal(opts)
-    |> then(& {:ok, &1})
+    |> jit(opts)
   end
-  def build_claims(claims, _, opts), do: {:ok, internal(claims, opts)}
+  def build_claims(claims, _, opts), do: jit(internal(claims, opts), Keyword.delete(opts || [], :jit))
 
   @internal "plrl.internal"
 
@@ -55,8 +55,80 @@ defmodule Console.Guardian do
     end
   end
 
+  @jit_typ "jit"
+  @sudo_typ "sudo"
+  @jit_cluster "plrl.cluster"
+  @jit_request "plrl.jit"
+
+  @doc "The token type of a temporary credential's jwt, which only KAS accepts"
+  @spec jit_typ() :: binary
+  def jit_typ(), do: @jit_typ
+
+  @doc "The token type of a sudo jwt, the proof of a recent re-login sent alongside a session, see `Console.Sudo`"
+  @spec sudo_typ() :: binary
+  def sudo_typ(), do: @sudo_typ
+
+  @doc "The claims naming the cluster and request a temporary credential's jwt was issued for"
+  @spec jit_claims() :: {binary, binary}
+  def jit_claims(), do: {@jit_cluster, @jit_request}
+
+  @session "plrl.session"
+
+  @doc """
+  Claims marking the jwt of an interactive login (sign in, oidc, refresh).  Only those sessions carry a user's live
+  console elevations (`Console.Deployments.TemporaryCredentials.elevate/1`), never access tokens, agents' or other
+  jwts minted for a user.
+  """
+  @spec session_claims() :: map
+  def session_claims(), do: %{@session => true}
+
+  @doc """
+  The cluster a valid temporary credential jwt is for.  It's still never a login, this only lets services that key
+  their state by cluster (like the dashboard api's cache) recognize one.
+  """
+  @spec jit_cluster(binary) :: {:ok, binary} | :error
+  def jit_cluster(token) when is_binary(token) do
+    case decode_and_verify(token, %{"typ" => @jit_typ}) do
+      {:ok, %{"typ" => @jit_typ, @jit_cluster => cluster}} when is_binary(cluster) -> {:ok, cluster}
+      _ -> :error
+    end
+  end
+  def jit_cluster(_), do: :error
+
+  # A temporary credential's jwt is the only one carrying a `plrl:jit:*` group, its cluster and its request, and only
+  # `Console.Deployments.TemporaryCredentials` mints it, with the `jit:` option.  Every other jwt has them stripped,
+  # whatever the claims it was given ask for, so no other caller can set them, now or later.
+  defp jit(claims, opts) do
+    case {Keyword.get(opts || [], :jit), claims} do
+      {%{cluster_id: cluster_id, group: "plrl:jit:" <> _ = group, request_id: request_id}, %{"typ" => @jit_typ}}
+          when is_binary(cluster_id) and is_binary(request_id) ->
+        claims
+        |> strip_jit()
+        |> Map.update("groups", [group], & &1 ++ [group])
+        |> Map.merge(%{@jit_cluster => cluster_id, @jit_request => request_id})
+        |> ok()
+      {nil, %{"typ" => @jit_typ}} -> {:error, :invalid_jit}
+      {nil, _} -> {:ok, strip_jit(claims)}
+      _ -> {:error, :invalid_jit}
+    end
+  end
+
+  defp strip_jit(claims) do
+    claims
+    |> Map.drop([@jit_cluster, @jit_request])
+    |> then(fn
+      %{"groups" => [_ | _] = groups} = claims -> Map.put(claims, "groups", Enum.reject(groups, &Group.jit_name?/1))
+      claims -> claims
+    end)
+  end
+
+  defp ok(v), do: {:ok, v}
+
   # a user jwt is only valid with the `plrl.salt` claim derived from the build-time salt, see `Console.JWT.Salt`
   def verify_claims(claims, _opts), do: Salt.verify(claims)
+
+  # never a console login: a temporary credential's jwt is only for KAS, and a sudo jwt only accompanies a session
+  def resource_from_claims(%{"typ" => typ}) when typ in [@jit_typ, @sudo_typ], do: {:error, :invalid_token}
 
   def resource_from_claims(%{"run_id" => run_id} = claims) do
     case Stacks.get_run(run_id) do
@@ -77,7 +149,7 @@ defmodule Console.Guardian do
     case possibly_cached(id, claims) do
       %User{} = user ->
         Logger.info "user #{user.email} logged in"
-        {:ok, add_scopes(user, claims)}
+        {:ok, add_scopes(user, claims) |> maybe_elevate(claims)}
       res ->
         Logger.info "got unexpected fetch_user result #{inspect(res)}"
         {:error, :not_found}
@@ -99,6 +171,10 @@ defmodule Console.Guardian do
     end, ttl: :timer.minutes(1), negative_ttl: :timer.minutes(1))
   end
 
+  defp maybe_elevate(%User{scopes: nil} = user, %{@session => true}),
+    do: Console.Deployments.TemporaryCredentials.elevate(user)
+  defp maybe_elevate(user, _), do: user
+
   def add_scopes(%User{} = user, %{"scopes" => [_ | _] = scopes}) do
     %{user | scopes: Enum.map(scopes, & %Scope{api: &1})}
   end
@@ -110,6 +186,9 @@ defmodule Console.Guardian do
   def allow(%User{}), do: true
   def allow(_), do: false
 
-  defp groups(%User{groups: [_ | _] = groups}), do: Enum.map(groups, & &1.name)
+  defp groups(%User{groups: [_ | _] = groups}) do
+    Enum.map(groups, & &1.name)
+    |> Enum.reject(&Group.jit_name?/1)
+  end
   defp groups(_), do: []
 end

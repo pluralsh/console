@@ -151,6 +151,9 @@ defmodule Console.Schema.WorkbenchJob do
     belongs_to :flow,           Flow
     belongs_to :referenced_job, __MODULE__
     belongs_to :cluster,        Cluster
+    # the temporary credential request this job runs elevated under, if its user opted in, see
+    # `Console.Deployments.TemporaryCredentials.elevate/2`
+    belongs_to :elevation,      Console.Schema.TemporaryCredentialRequest
 
     has_one  :result,          WorkbenchJobResult, on_replace: :update
     has_one  :eval_result,     WorkbenchEvalResult, on_replace: :update

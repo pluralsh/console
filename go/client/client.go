@@ -359,6 +359,10 @@ type ConsoleClient interface {
 	CreateStackDefinition(ctx context.Context, attributes StackDefinitionAttributes, interceptors ...clientv2.RequestInterceptor) (*CreateStackDefinition, error)
 	UpdateStackDefinition(ctx context.Context, id string, attributes StackDefinitionAttributes, interceptors ...clientv2.RequestInterceptor) (*UpdateStackDefinition, error)
 	DeleteStackDefinition(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*DeleteStackDefinition, error)
+	GetTemporaryCredential(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*GetTemporaryCredential, error)
+	GetTemporaryCredentialByName(ctx context.Context, name string, interceptors ...clientv2.RequestInterceptor) (*GetTemporaryCredentialByName, error)
+	UpsertTemporaryCredential(ctx context.Context, attributes TemporaryCredentialAttributes, interceptors ...clientv2.RequestInterceptor) (*UpsertTemporaryCredential, error)
+	DeleteTemporaryCredential(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*DeleteTemporaryCredential, error)
 	ListAccessTokens(ctx context.Context, cursor *string, before *string, last *int64, interceptors ...clientv2.RequestInterceptor) (*ListAccessTokens, error)
 	GetAccessToken(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*GetAccessToken, error)
 	TokenExchange(ctx context.Context, token string, interceptors ...clientv2.RequestInterceptor) (*TokenExchange, error)
@@ -8890,6 +8894,108 @@ func (t *StackDefinitionFragment) GetDeleteSteps() []*StackDefinitionFragment_De
 	return t.DeleteSteps
 }
 
+type TemporaryCredentialFragment struct {
+	ID                     string                                  "json:\"id\" graphql:\"id\""
+	Name                   string                                  "json:\"name\" graphql:\"name\""
+	Description            *string                                 "json:\"description,omitempty\" graphql:\"description\""
+	GroupName              string                                  "json:\"groupName\" graphql:\"groupName\""
+	Duration               string                                  "json:\"duration\" graphql:\"duration\""
+	ApprovalsRequired      int64                                   "json:\"approvalsRequired\" graphql:\"approvalsRequired\""
+	AllowAdminSelfApproval *bool                                   "json:\"allowAdminSelfApproval,omitempty\" graphql:\"allowAdminSelfApproval\""
+	Tags                   map[string]any                          "json:\"tags,omitempty\" graphql:\"tags\""
+	Project                *TemporaryCredentialFragment_Project    "json:\"project,omitempty\" graphql:\"project\""
+	Clusters               []*TemporaryCredentialFragment_Clusters "json:\"clusters,omitempty\" graphql:\"clusters\""
+	RequestBindings        []*PolicyBindingFragment                "json:\"requestBindings,omitempty\" graphql:\"requestBindings\""
+	ApproveBindings        []*PolicyBindingFragment                "json:\"approveBindings,omitempty\" graphql:\"approveBindings\""
+	InsertedAt             *string                                 "json:\"insertedAt,omitempty\" graphql:\"insertedAt\""
+	UpdatedAt              *string                                 "json:\"updatedAt,omitempty\" graphql:\"updatedAt\""
+}
+
+func (t *TemporaryCredentialFragment) GetID() string {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.ID
+}
+func (t *TemporaryCredentialFragment) GetName() string {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.Name
+}
+func (t *TemporaryCredentialFragment) GetDescription() *string {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.Description
+}
+func (t *TemporaryCredentialFragment) GetGroupName() string {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.GroupName
+}
+func (t *TemporaryCredentialFragment) GetDuration() string {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.Duration
+}
+func (t *TemporaryCredentialFragment) GetApprovalsRequired() int64 {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.ApprovalsRequired
+}
+func (t *TemporaryCredentialFragment) GetAllowAdminSelfApproval() *bool {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.AllowAdminSelfApproval
+}
+func (t *TemporaryCredentialFragment) GetTags() map[string]any {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.Tags
+}
+func (t *TemporaryCredentialFragment) GetProject() *TemporaryCredentialFragment_Project {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.Project
+}
+func (t *TemporaryCredentialFragment) GetClusters() []*TemporaryCredentialFragment_Clusters {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.Clusters
+}
+func (t *TemporaryCredentialFragment) GetRequestBindings() []*PolicyBindingFragment {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.RequestBindings
+}
+func (t *TemporaryCredentialFragment) GetApproveBindings() []*PolicyBindingFragment {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.ApproveBindings
+}
+func (t *TemporaryCredentialFragment) GetInsertedAt() *string {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.InsertedAt
+}
+func (t *TemporaryCredentialFragment) GetUpdatedAt() *string {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.UpdatedAt
+}
+
 type AccessTokenFragment struct {
 	ID    *string "json:\"id,omitempty\" graphql:\"id\""
 	Token *string "json:\"token,omitempty\" graphql:\"token\""
@@ -15770,6 +15876,7 @@ type InfrastructureStackEdgeFragment_Node_InfrastructureStackFragment_Configurat
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *InfrastructureStackEdgeFragment_Node_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -15789,6 +15896,12 @@ func (t *InfrastructureStackEdgeFragment_Node_InfrastructureStackFragment_Config
 		t = &InfrastructureStackEdgeFragment_Node_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *InfrastructureStackEdgeFragment_Node_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &InfrastructureStackEdgeFragment_Node_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type InfrastructureStackEdgeFragment_Node_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -16020,6 +16133,7 @@ type StackRunEdgeFragment_Node_StackRunFragment_Stack_InfrastructureStackFragmen
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *StackRunEdgeFragment_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -16039,6 +16153,12 @@ func (t *StackRunEdgeFragment_Node_StackRunFragment_Stack_InfrastructureStackFra
 		t = &StackRunEdgeFragment_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *StackRunEdgeFragment_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &StackRunEdgeFragment_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type StackRunEdgeFragment_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -16216,6 +16336,7 @@ type StackRunEdgeFragment_Node_StackRunFragment_Configuration_StackConfiguration
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *StackRunEdgeFragment_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -16235,6 +16356,12 @@ func (t *StackRunEdgeFragment_Node_StackRunFragment_Configuration_StackConfigura
 		t = &StackRunEdgeFragment_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *StackRunEdgeFragment_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &StackRunEdgeFragment_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type StackRunEdgeFragment_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -16412,6 +16539,7 @@ type MinimalStackRunEdgeFragment_Node_StackRunMinimalFragment_Configuration_Stac
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *MinimalStackRunEdgeFragment_Node_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -16431,6 +16559,12 @@ func (t *MinimalStackRunEdgeFragment_Node_StackRunMinimalFragment_Configuration_
 		t = &MinimalStackRunEdgeFragment_Node_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *MinimalStackRunEdgeFragment_Node_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &MinimalStackRunEdgeFragment_Node_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type MinimalStackRunEdgeFragment_Node_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -16608,6 +16742,7 @@ type InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraf
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -16627,6 +16762,12 @@ func (t *InfrastructureStackFragment_Configuration_StackConfigurationFragment_Te
 		t = &InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -16858,6 +16999,7 @@ type StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfi
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -16877,6 +17019,12 @@ func (t *StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackC
 		t = &StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -17054,6 +17202,7 @@ type StackRunFragment_Configuration_StackConfigurationFragment_Terraform struct 
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *StackRunFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -17073,6 +17222,12 @@ func (t *StackRunFragment_Configuration_StackConfigurationFragment_Terraform) Ge
 		t = &StackRunFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *StackRunFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &StackRunFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type StackRunFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -17250,6 +17405,7 @@ type StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform 
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -17269,6 +17425,12 @@ func (t *StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraf
 		t = &StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -17450,6 +17612,7 @@ type StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform str
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -17469,6 +17632,12 @@ func (t *StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform
 		t = &StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type StackRunBaseFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -17578,6 +17747,7 @@ type StackConfigurationFragment_Terraform struct {
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -17597,6 +17767,12 @@ func (t *StackConfigurationFragment_Terraform) GetRefresh() *bool {
 		t = &StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type StackConfigurationFragment_Terragrunt struct {
@@ -17832,6 +18008,60 @@ func (t *StackDefinitionFragment_DeleteSteps) GetStage() *StepStage {
 		t = &StackDefinitionFragment_DeleteSteps{}
 	}
 	return &t.Stage
+}
+
+type TemporaryCredentialFragment_Project struct {
+	ID   string "json:\"id\" graphql:\"id\""
+	Name string "json:\"name\" graphql:\"name\""
+}
+
+func (t *TemporaryCredentialFragment_Project) GetID() string {
+	if t == nil {
+		t = &TemporaryCredentialFragment_Project{}
+	}
+	return t.ID
+}
+func (t *TemporaryCredentialFragment_Project) GetName() string {
+	if t == nil {
+		t = &TemporaryCredentialFragment_Project{}
+	}
+	return t.Name
+}
+
+type TemporaryCredentialFragment_Clusters_Cluster struct {
+	Handle *string "json:\"handle,omitempty\" graphql:\"handle\""
+	ID     string  "json:\"id\" graphql:\"id\""
+}
+
+func (t *TemporaryCredentialFragment_Clusters_Cluster) GetHandle() *string {
+	if t == nil {
+		t = &TemporaryCredentialFragment_Clusters_Cluster{}
+	}
+	return t.Handle
+}
+func (t *TemporaryCredentialFragment_Clusters_Cluster) GetID() string {
+	if t == nil {
+		t = &TemporaryCredentialFragment_Clusters_Cluster{}
+	}
+	return t.ID
+}
+
+type TemporaryCredentialFragment_Clusters struct {
+	Cluster *TemporaryCredentialFragment_Clusters_Cluster "json:\"cluster,omitempty\" graphql:\"cluster\""
+	ID      string                                        "json:\"id\" graphql:\"id\""
+}
+
+func (t *TemporaryCredentialFragment_Clusters) GetCluster() *TemporaryCredentialFragment_Clusters_Cluster {
+	if t == nil {
+		t = &TemporaryCredentialFragment_Clusters{}
+	}
+	return t.Cluster
+}
+func (t *TemporaryCredentialFragment_Clusters) GetID() string {
+	if t == nil {
+		t = &TemporaryCredentialFragment_Clusters{}
+	}
+	return t.ID
 }
 
 type WorkbenchFragment_AgentRuntime_TinyAgentRuntimeFragment_Cluster struct {
@@ -37560,6 +37790,7 @@ type ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_StackRun
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -37579,6 +37810,12 @@ func (t *ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_Stac
 		t = &ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -37756,6 +37993,7 @@ type ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_StackRun
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -37775,6 +38013,12 @@ func (t *ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_Stac
 		t = &ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -37988,6 +38232,7 @@ type ListClusterMinimalStacks_ClusterStackRuns_Edges_MinimalStackRunEdgeFragment
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *ListClusterMinimalStacks_ClusterStackRuns_Edges_MinimalStackRunEdgeFragment_Node_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -38007,6 +38252,12 @@ func (t *ListClusterMinimalStacks_ClusterStackRuns_Edges_MinimalStackRunEdgeFrag
 		t = &ListClusterMinimalStacks_ClusterStackRuns_Edges_MinimalStackRunEdgeFragment_Node_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *ListClusterMinimalStacks_ClusterStackRuns_Edges_MinimalStackRunEdgeFragment_Node_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &ListClusterMinimalStacks_ClusterStackRuns_Edges_MinimalStackRunEdgeFragment_Node_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type ListClusterMinimalStacks_ClusterStackRuns_Edges_MinimalStackRunEdgeFragment_Node_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -38202,6 +38453,7 @@ type ListInfrastructureStacks_InfrastructureStacks_Edges_InfrastructureStackEdge
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *ListInfrastructureStacks_InfrastructureStacks_Edges_InfrastructureStackEdgeFragment_Node_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -38221,6 +38473,12 @@ func (t *ListInfrastructureStacks_InfrastructureStacks_Edges_InfrastructureStack
 		t = &ListInfrastructureStacks_InfrastructureStacks_Edges_InfrastructureStackEdgeFragment_Node_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *ListInfrastructureStacks_InfrastructureStacks_Edges_InfrastructureStackEdgeFragment_Node_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &ListInfrastructureStacks_InfrastructureStacks_Edges_InfrastructureStackEdgeFragment_Node_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type ListInfrastructureStacks_InfrastructureStacks_Edges_InfrastructureStackEdgeFragment_Node_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -38416,6 +38674,7 @@ type GetStackRunMinimal_StackRun_StackRunMinimalFragment_Configuration_StackConf
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *GetStackRunMinimal_StackRun_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -38435,6 +38694,12 @@ func (t *GetStackRunMinimal_StackRun_StackRunMinimalFragment_Configuration_Stack
 		t = &GetStackRunMinimal_StackRun_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *GetStackRunMinimal_StackRun_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &GetStackRunMinimal_StackRun_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type GetStackRunMinimal_StackRun_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -38695,6 +38960,7 @@ type GetStackRun_StackRun_StackRunFragment_Stack_InfrastructureStackFragment_Con
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *GetStackRun_StackRun_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -38714,6 +38980,12 @@ func (t *GetStackRun_StackRun_StackRunFragment_Stack_InfrastructureStackFragment
 		t = &GetStackRun_StackRun_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *GetStackRun_StackRun_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &GetStackRun_StackRun_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type GetStackRun_StackRun_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -38891,6 +39163,7 @@ type GetStackRun_StackRun_StackRunFragment_Configuration_StackConfigurationFragm
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *GetStackRun_StackRun_StackRunFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -38910,6 +39183,12 @@ func (t *GetStackRun_StackRun_StackRunFragment_Configuration_StackConfigurationF
 		t = &GetStackRun_StackRun_StackRunFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *GetStackRun_StackRun_StackRunFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &GetStackRun_StackRun_StackRunFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type GetStackRun_StackRun_StackRunFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -39091,6 +39370,7 @@ type GetStackRunBase_StackRun_StackRunBaseFragment_Configuration_StackConfigurat
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *GetStackRunBase_StackRun_StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -39110,6 +39390,12 @@ func (t *GetStackRunBase_StackRun_StackRunBaseFragment_Configuration_StackConfig
 		t = &GetStackRunBase_StackRun_StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *GetStackRunBase_StackRun_StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &GetStackRunBase_StackRun_StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type GetStackRunBase_StackRun_StackRunBaseFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -39287,6 +39573,7 @@ type CreateStack_CreateStack_InfrastructureStackFragment_Configuration_StackConf
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *CreateStack_CreateStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -39306,6 +39593,12 @@ func (t *CreateStack_CreateStack_InfrastructureStackFragment_Configuration_Stack
 		t = &CreateStack_CreateStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *CreateStack_CreateStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &CreateStack_CreateStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type CreateStack_CreateStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -39483,6 +39776,7 @@ type UpdateStack_UpdateStack_InfrastructureStackFragment_Configuration_StackConf
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *UpdateStack_UpdateStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -39502,6 +39796,12 @@ func (t *UpdateStack_UpdateStack_InfrastructureStackFragment_Configuration_Stack
 		t = &UpdateStack_UpdateStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *UpdateStack_UpdateStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &UpdateStack_UpdateStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type UpdateStack_UpdateStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -39679,6 +39979,7 @@ type GetInfrastructureStack_InfrastructureStack_InfrastructureStackFragment_Conf
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *GetInfrastructureStack_InfrastructureStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -39698,6 +39999,12 @@ func (t *GetInfrastructureStack_InfrastructureStack_InfrastructureStackFragment_
 		t = &GetInfrastructureStack_InfrastructureStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *GetInfrastructureStack_InfrastructureStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &GetInfrastructureStack_InfrastructureStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type GetInfrastructureStack_InfrastructureStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -39984,6 +40291,7 @@ type ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Stack_In
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -40003,6 +40311,12 @@ func (t *ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Stac
 		t = &ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -40180,6 +40494,7 @@ type ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Configur
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -40199,6 +40514,12 @@ func (t *ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Conf
 		t = &ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -40420,6 +40741,7 @@ type TriggerRun_TriggerRun_StackRunBaseFragment_Configuration_StackConfiguration
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *TriggerRun_TriggerRun_StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -40439,6 +40761,12 @@ func (t *TriggerRun_TriggerRun_StackRunBaseFragment_Configuration_StackConfigura
 		t = &TriggerRun_TriggerRun_StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *TriggerRun_TriggerRun_StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &TriggerRun_TriggerRun_StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type TriggerRun_TriggerRun_StackRunBaseFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -41194,6 +41522,222 @@ func (t *DeleteStackDefinition_DeleteStackDefinition_StackDefinitionFragment_Del
 		t = &DeleteStackDefinition_DeleteStackDefinition_StackDefinitionFragment_DeleteSteps{}
 	}
 	return &t.Stage
+}
+
+type GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Project struct {
+	ID   string "json:\"id\" graphql:\"id\""
+	Name string "json:\"name\" graphql:\"name\""
+}
+
+func (t *GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Project) GetID() string {
+	if t == nil {
+		t = &GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Project{}
+	}
+	return t.ID
+}
+func (t *GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Project) GetName() string {
+	if t == nil {
+		t = &GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Project{}
+	}
+	return t.Name
+}
+
+type GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster struct {
+	Handle *string "json:\"handle,omitempty\" graphql:\"handle\""
+	ID     string  "json:\"id\" graphql:\"id\""
+}
+
+func (t *GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster) GetHandle() *string {
+	if t == nil {
+		t = &GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster{}
+	}
+	return t.Handle
+}
+func (t *GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster) GetID() string {
+	if t == nil {
+		t = &GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster{}
+	}
+	return t.ID
+}
+
+type GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Clusters struct {
+	Cluster *GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster "json:\"cluster,omitempty\" graphql:\"cluster\""
+	ID      string                                                                                   "json:\"id\" graphql:\"id\""
+}
+
+func (t *GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Clusters) GetCluster() *GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster {
+	if t == nil {
+		t = &GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Clusters{}
+	}
+	return t.Cluster
+}
+func (t *GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Clusters) GetID() string {
+	if t == nil {
+		t = &GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Clusters{}
+	}
+	return t.ID
+}
+
+type GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Project struct {
+	ID   string "json:\"id\" graphql:\"id\""
+	Name string "json:\"name\" graphql:\"name\""
+}
+
+func (t *GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Project) GetID() string {
+	if t == nil {
+		t = &GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Project{}
+	}
+	return t.ID
+}
+func (t *GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Project) GetName() string {
+	if t == nil {
+		t = &GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Project{}
+	}
+	return t.Name
+}
+
+type GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster struct {
+	Handle *string "json:\"handle,omitempty\" graphql:\"handle\""
+	ID     string  "json:\"id\" graphql:\"id\""
+}
+
+func (t *GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster) GetHandle() *string {
+	if t == nil {
+		t = &GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster{}
+	}
+	return t.Handle
+}
+func (t *GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster) GetID() string {
+	if t == nil {
+		t = &GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster{}
+	}
+	return t.ID
+}
+
+type GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Clusters struct {
+	Cluster *GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster "json:\"cluster,omitempty\" graphql:\"cluster\""
+	ID      string                                                                                         "json:\"id\" graphql:\"id\""
+}
+
+func (t *GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Clusters) GetCluster() *GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster {
+	if t == nil {
+		t = &GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Clusters{}
+	}
+	return t.Cluster
+}
+func (t *GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Clusters) GetID() string {
+	if t == nil {
+		t = &GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Clusters{}
+	}
+	return t.ID
+}
+
+type UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Project struct {
+	ID   string "json:\"id\" graphql:\"id\""
+	Name string "json:\"name\" graphql:\"name\""
+}
+
+func (t *UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Project) GetID() string {
+	if t == nil {
+		t = &UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Project{}
+	}
+	return t.ID
+}
+func (t *UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Project) GetName() string {
+	if t == nil {
+		t = &UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Project{}
+	}
+	return t.Name
+}
+
+type UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster struct {
+	Handle *string "json:\"handle,omitempty\" graphql:\"handle\""
+	ID     string  "json:\"id\" graphql:\"id\""
+}
+
+func (t *UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster) GetHandle() *string {
+	if t == nil {
+		t = &UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster{}
+	}
+	return t.Handle
+}
+func (t *UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster) GetID() string {
+	if t == nil {
+		t = &UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster{}
+	}
+	return t.ID
+}
+
+type UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Clusters struct {
+	Cluster *UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster "json:\"cluster,omitempty\" graphql:\"cluster\""
+	ID      string                                                                                            "json:\"id\" graphql:\"id\""
+}
+
+func (t *UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Clusters) GetCluster() *UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster {
+	if t == nil {
+		t = &UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Clusters{}
+	}
+	return t.Cluster
+}
+func (t *UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Clusters) GetID() string {
+	if t == nil {
+		t = &UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Clusters{}
+	}
+	return t.ID
+}
+
+type DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Project struct {
+	ID   string "json:\"id\" graphql:\"id\""
+	Name string "json:\"name\" graphql:\"name\""
+}
+
+func (t *DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Project) GetID() string {
+	if t == nil {
+		t = &DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Project{}
+	}
+	return t.ID
+}
+func (t *DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Project) GetName() string {
+	if t == nil {
+		t = &DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Project{}
+	}
+	return t.Name
+}
+
+type DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster struct {
+	Handle *string "json:\"handle,omitempty\" graphql:\"handle\""
+	ID     string  "json:\"id\" graphql:\"id\""
+}
+
+func (t *DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster) GetHandle() *string {
+	if t == nil {
+		t = &DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster{}
+	}
+	return t.Handle
+}
+func (t *DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster) GetID() string {
+	if t == nil {
+		t = &DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster{}
+	}
+	return t.ID
+}
+
+type DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Clusters struct {
+	Cluster *DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster "json:\"cluster,omitempty\" graphql:\"cluster\""
+	ID      string                                                                                            "json:\"id\" graphql:\"id\""
+}
+
+func (t *DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Clusters) GetCluster() *DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster {
+	if t == nil {
+		t = &DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Clusters{}
+	}
+	return t.Cluster
+}
+func (t *DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Clusters) GetID() string {
+	if t == nil {
+		t = &DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Clusters{}
+	}
+	return t.ID
 }
 
 type ListAccessTokens_AccessTokens_Edges struct {
@@ -56064,6 +56608,50 @@ func (t *DeleteStackDefinition) GetDeleteStackDefinition() *StackDefinitionFragm
 		t = &DeleteStackDefinition{}
 	}
 	return t.DeleteStackDefinition
+}
+
+type GetTemporaryCredential struct {
+	TemporaryCredential *TemporaryCredentialFragment "json:\"temporaryCredential,omitempty\" graphql:\"temporaryCredential\""
+}
+
+func (t *GetTemporaryCredential) GetTemporaryCredential() *TemporaryCredentialFragment {
+	if t == nil {
+		t = &GetTemporaryCredential{}
+	}
+	return t.TemporaryCredential
+}
+
+type GetTemporaryCredentialByName struct {
+	TemporaryCredential *TemporaryCredentialFragment "json:\"temporaryCredential,omitempty\" graphql:\"temporaryCredential\""
+}
+
+func (t *GetTemporaryCredentialByName) GetTemporaryCredential() *TemporaryCredentialFragment {
+	if t == nil {
+		t = &GetTemporaryCredentialByName{}
+	}
+	return t.TemporaryCredential
+}
+
+type UpsertTemporaryCredential struct {
+	UpsertTemporaryCredential *TemporaryCredentialFragment "json:\"upsertTemporaryCredential,omitempty\" graphql:\"upsertTemporaryCredential\""
+}
+
+func (t *UpsertTemporaryCredential) GetUpsertTemporaryCredential() *TemporaryCredentialFragment {
+	if t == nil {
+		t = &UpsertTemporaryCredential{}
+	}
+	return t.UpsertTemporaryCredential
+}
+
+type DeleteTemporaryCredential struct {
+	DeleteTemporaryCredential *TemporaryCredentialFragment "json:\"deleteTemporaryCredential,omitempty\" graphql:\"deleteTemporaryCredential\""
+}
+
+func (t *DeleteTemporaryCredential) GetDeleteTemporaryCredential() *TemporaryCredentialFragment {
+	if t == nil {
+		t = &DeleteTemporaryCredential{}
+	}
+	return t.DeleteTemporaryCredential
 }
 
 type ListAccessTokens struct {
@@ -78370,6 +78958,7 @@ fragment StackConfigurationFragment on StackConfiguration {
 		... StackHookFragment
 	}
 	terraform {
+		tofu
 		parallelism
 		refresh
 		approveEmpty
@@ -78668,6 +79257,7 @@ fragment StackConfigurationFragment on StackConfiguration {
 		... StackHookFragment
 	}
 	terraform {
+		tofu
 		parallelism
 		refresh
 		approveEmpty
@@ -78844,6 +79434,7 @@ fragment StackConfigurationFragment on StackConfiguration {
 		... StackHookFragment
 	}
 	terraform {
+		tofu
 		parallelism
 		refresh
 		approveEmpty
@@ -79047,6 +79638,7 @@ fragment StackConfigurationFragment on StackConfiguration {
 		... StackHookFragment
 	}
 	terraform {
+		tofu
 		parallelism
 		refresh
 		approveEmpty
@@ -79328,6 +79920,7 @@ fragment StackConfigurationFragment on StackConfiguration {
 		... StackHookFragment
 	}
 	terraform {
+		tofu
 		parallelism
 		refresh
 		approveEmpty
@@ -79560,6 +80153,7 @@ fragment StackConfigurationFragment on StackConfiguration {
 		... StackHookFragment
 	}
 	terraform {
+		tofu
 		parallelism
 		refresh
 		approveEmpty
@@ -79784,6 +80378,7 @@ fragment StackConfigurationFragment on StackConfiguration {
 		... StackHookFragment
 	}
 	terraform {
+		tofu
 		parallelism
 		refresh
 		approveEmpty
@@ -80021,6 +80616,7 @@ fragment StackConfigurationFragment on StackConfiguration {
 		... StackHookFragment
 	}
 	terraform {
+		tofu
 		parallelism
 		refresh
 		approveEmpty
@@ -80313,6 +80909,7 @@ fragment StackConfigurationFragment on StackConfiguration {
 		... StackHookFragment
 	}
 	terraform {
+		tofu
 		parallelism
 		refresh
 		approveEmpty
@@ -81022,6 +81619,7 @@ fragment StackConfigurationFragment on StackConfiguration {
 		... StackHookFragment
 	}
 	terraform {
+		tofu
 		parallelism
 		refresh
 		approveEmpty
@@ -81258,6 +81856,7 @@ fragment StackConfigurationFragment on StackConfiguration {
 		... StackHookFragment
 	}
 	terraform {
+		tofu
 		parallelism
 		refresh
 		approveEmpty
@@ -81611,6 +82210,298 @@ func (c *Client) DeleteStackDefinition(ctx context.Context, id string, intercept
 
 	var res DeleteStackDefinition
 	if err := c.Client.Post(ctx, "DeleteStackDefinition", DeleteStackDefinitionDocument, &res, vars, interceptors...); err != nil {
+		if c.Client.ParseDataWhenErrors {
+			return &res, err
+		}
+
+		return nil, err
+	}
+
+	return &res, nil
+}
+
+const GetTemporaryCredentialDocument = `query GetTemporaryCredential ($id: ID!) {
+	temporaryCredential(id: $id) {
+		... TemporaryCredentialFragment
+	}
+}
+fragment TemporaryCredentialFragment on TemporaryCredential {
+	id
+	name
+	description
+	groupName
+	duration
+	approvalsRequired
+	allowAdminSelfApproval
+	tags
+	project {
+		id
+		name
+	}
+	clusters {
+		id
+		cluster {
+			id
+			handle
+		}
+	}
+	requestBindings {
+		... PolicyBindingFragment
+	}
+	approveBindings {
+		... PolicyBindingFragment
+	}
+	insertedAt
+	updatedAt
+}
+fragment PolicyBindingFragment on PolicyBinding {
+	id
+	group {
+		... GroupFragment
+	}
+	user {
+		... UserFragment
+	}
+}
+fragment GroupFragment on Group {
+	id
+	name
+	description
+	global
+}
+fragment UserFragment on User {
+	name
+	id
+	email
+}
+`
+
+func (c *Client) GetTemporaryCredential(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*GetTemporaryCredential, error) {
+	vars := map[string]any{
+		"id": id,
+	}
+
+	var res GetTemporaryCredential
+	if err := c.Client.Post(ctx, "GetTemporaryCredential", GetTemporaryCredentialDocument, &res, vars, interceptors...); err != nil {
+		if c.Client.ParseDataWhenErrors {
+			return &res, err
+		}
+
+		return nil, err
+	}
+
+	return &res, nil
+}
+
+const GetTemporaryCredentialByNameDocument = `query GetTemporaryCredentialByName ($name: String!) {
+	temporaryCredential(name: $name) {
+		... TemporaryCredentialFragment
+	}
+}
+fragment TemporaryCredentialFragment on TemporaryCredential {
+	id
+	name
+	description
+	groupName
+	duration
+	approvalsRequired
+	allowAdminSelfApproval
+	tags
+	project {
+		id
+		name
+	}
+	clusters {
+		id
+		cluster {
+			id
+			handle
+		}
+	}
+	requestBindings {
+		... PolicyBindingFragment
+	}
+	approveBindings {
+		... PolicyBindingFragment
+	}
+	insertedAt
+	updatedAt
+}
+fragment PolicyBindingFragment on PolicyBinding {
+	id
+	group {
+		... GroupFragment
+	}
+	user {
+		... UserFragment
+	}
+}
+fragment GroupFragment on Group {
+	id
+	name
+	description
+	global
+}
+fragment UserFragment on User {
+	name
+	id
+	email
+}
+`
+
+func (c *Client) GetTemporaryCredentialByName(ctx context.Context, name string, interceptors ...clientv2.RequestInterceptor) (*GetTemporaryCredentialByName, error) {
+	vars := map[string]any{
+		"name": name,
+	}
+
+	var res GetTemporaryCredentialByName
+	if err := c.Client.Post(ctx, "GetTemporaryCredentialByName", GetTemporaryCredentialByNameDocument, &res, vars, interceptors...); err != nil {
+		if c.Client.ParseDataWhenErrors {
+			return &res, err
+		}
+
+		return nil, err
+	}
+
+	return &res, nil
+}
+
+const UpsertTemporaryCredentialDocument = `mutation UpsertTemporaryCredential ($attributes: TemporaryCredentialAttributes!) {
+	upsertTemporaryCredential(attributes: $attributes) {
+		... TemporaryCredentialFragment
+	}
+}
+fragment TemporaryCredentialFragment on TemporaryCredential {
+	id
+	name
+	description
+	groupName
+	duration
+	approvalsRequired
+	allowAdminSelfApproval
+	tags
+	project {
+		id
+		name
+	}
+	clusters {
+		id
+		cluster {
+			id
+			handle
+		}
+	}
+	requestBindings {
+		... PolicyBindingFragment
+	}
+	approveBindings {
+		... PolicyBindingFragment
+	}
+	insertedAt
+	updatedAt
+}
+fragment PolicyBindingFragment on PolicyBinding {
+	id
+	group {
+		... GroupFragment
+	}
+	user {
+		... UserFragment
+	}
+}
+fragment GroupFragment on Group {
+	id
+	name
+	description
+	global
+}
+fragment UserFragment on User {
+	name
+	id
+	email
+}
+`
+
+func (c *Client) UpsertTemporaryCredential(ctx context.Context, attributes TemporaryCredentialAttributes, interceptors ...clientv2.RequestInterceptor) (*UpsertTemporaryCredential, error) {
+	vars := map[string]any{
+		"attributes": attributes,
+	}
+
+	var res UpsertTemporaryCredential
+	if err := c.Client.Post(ctx, "UpsertTemporaryCredential", UpsertTemporaryCredentialDocument, &res, vars, interceptors...); err != nil {
+		if c.Client.ParseDataWhenErrors {
+			return &res, err
+		}
+
+		return nil, err
+	}
+
+	return &res, nil
+}
+
+const DeleteTemporaryCredentialDocument = `mutation DeleteTemporaryCredential ($id: ID!) {
+	deleteTemporaryCredential(id: $id) {
+		... TemporaryCredentialFragment
+	}
+}
+fragment TemporaryCredentialFragment on TemporaryCredential {
+	id
+	name
+	description
+	groupName
+	duration
+	approvalsRequired
+	allowAdminSelfApproval
+	tags
+	project {
+		id
+		name
+	}
+	clusters {
+		id
+		cluster {
+			id
+			handle
+		}
+	}
+	requestBindings {
+		... PolicyBindingFragment
+	}
+	approveBindings {
+		... PolicyBindingFragment
+	}
+	insertedAt
+	updatedAt
+}
+fragment PolicyBindingFragment on PolicyBinding {
+	id
+	group {
+		... GroupFragment
+	}
+	user {
+		... UserFragment
+	}
+}
+fragment GroupFragment on Group {
+	id
+	name
+	description
+	global
+}
+fragment UserFragment on User {
+	name
+	id
+	email
+}
+`
+
+func (c *Client) DeleteTemporaryCredential(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*DeleteTemporaryCredential, error) {
+	vars := map[string]any{
+		"id": id,
+	}
+
+	var res DeleteTemporaryCredential
+	if err := c.Client.Post(ctx, "DeleteTemporaryCredential", DeleteTemporaryCredentialDocument, &res, vars, interceptors...); err != nil {
 		if c.Client.ParseDataWhenErrors {
 			return &res, err
 		}
@@ -85729,6 +86620,10 @@ var DocumentOperationNames = map[string]string{
 	CreateStackDefinitionDocument:                     "CreateStackDefinition",
 	UpdateStackDefinitionDocument:                     "UpdateStackDefinition",
 	DeleteStackDefinitionDocument:                     "DeleteStackDefinition",
+	GetTemporaryCredentialDocument:                    "GetTemporaryCredential",
+	GetTemporaryCredentialByNameDocument:              "GetTemporaryCredentialByName",
+	UpsertTemporaryCredentialDocument:                 "UpsertTemporaryCredential",
+	DeleteTemporaryCredentialDocument:                 "DeleteTemporaryCredential",
 	ListAccessTokensDocument:                          "ListAccessTokens",
 	GetAccessTokenDocument:                            "GetAccessToken",
 	TokenExchangeDocument:                             "TokenExchange",

@@ -58,6 +58,7 @@ const (
 	AgentType_AGENT_TYPE_OPENCODE    AgentType = 3
 	AgentType_AGENT_TYPE_GEMINI      AgentType = 4
 	AgentType_AGENT_TYPE_PI          AgentType = 5
+	AgentType_AGENT_TYPE_AGY         AgentType = 6
 )
 
 // Enum value maps for AgentType.
@@ -69,6 +70,7 @@ var (
 		3: "AGENT_TYPE_OPENCODE",
 		4: "AGENT_TYPE_GEMINI",
 		5: "AGENT_TYPE_PI",
+		6: "AGENT_TYPE_AGY",
 	}
 	AgentType_value = map[string]int32{
 		"AGENT_TYPE_UNSPECIFIED": 0,
@@ -77,6 +79,7 @@ var (
 		"AGENT_TYPE_OPENCODE":    3,
 		"AGENT_TYPE_GEMINI":      4,
 		"AGENT_TYPE_PI":          5,
+		"AGENT_TYPE_AGY":         6,
 	}
 )
 
@@ -186,8 +189,10 @@ const (
 	BillingMode_BILLING_MODE_UNSPECIFIED BillingMode = 0
 	// Through the console AI proxy, with the instance's proxy token injected at egress.
 	BillingMode_BILLING_MODE_PROXY BillingMode = 1
-	// On the instance owner's linked Claude or ChatGPT plan.
+	// On the instance owner's personal account.
 	BillingMode_BILLING_MODE_SUBSCRIPTION BillingMode = 2
+	// Direct Gemini API usage on the owner's key, injected by egress.
+	BillingMode_BILLING_MODE_API_KEY BillingMode = 3
 )
 
 // Enum value maps for BillingMode.
@@ -196,11 +201,13 @@ var (
 		0: "BILLING_MODE_UNSPECIFIED",
 		1: "BILLING_MODE_PROXY",
 		2: "BILLING_MODE_SUBSCRIPTION",
+		3: "BILLING_MODE_API_KEY",
 	}
 	BillingMode_value = map[string]int32{
 		"BILLING_MODE_UNSPECIFIED":  0,
 		"BILLING_MODE_PROXY":        1,
 		"BILLING_MODE_SUBSCRIPTION": 2,
+		"BILLING_MODE_API_KEY":      3,
 	}
 )
 
@@ -569,6 +576,8 @@ const (
 	SuspendReason_SUSPEND_REASON_SNAPSHOT             SuspendReason = 6
 	// The workspace volume stopped taking writes; the gateway resumes the instance right after, remounting it.
 	SuspendReason_SUSPEND_REASON_HOME_UNAVAILABLE SuspendReason = 7
+	// Suspended to move the instance to another template revision (RebaseInstance).
+	SuspendReason_SUSPEND_REASON_UPDATE SuspendReason = 8
 )
 
 // Enum value maps for SuspendReason.
@@ -582,6 +591,7 @@ var (
 		5: "SUSPEND_REASON_EVICTION",
 		6: "SUSPEND_REASON_SNAPSHOT",
 		7: "SUSPEND_REASON_HOME_UNAVAILABLE",
+		8: "SUSPEND_REASON_UPDATE",
 	}
 	SuspendReason_value = map[string]int32{
 		"SUSPEND_REASON_UNSPECIFIED":          0,
@@ -592,6 +602,7 @@ var (
 		"SUSPEND_REASON_EVICTION":             5,
 		"SUSPEND_REASON_SNAPSHOT":             6,
 		"SUSPEND_REASON_HOME_UNAVAILABLE":     7,
+		"SUSPEND_REASON_UPDATE":               8,
 	}
 )
 
@@ -620,6 +631,63 @@ func (x SuspendReason) Number() protoreflect.EnumNumber {
 // Deprecated: Use SuspendReason.Descriptor instead.
 func (SuspendReason) EnumDescriptor() ([]byte, []int) {
 	return file_devbox_v1_common_proto_rawDescGZIP(), []int{8}
+}
+
+// RebaseState is the outcome of the last move of an instance to another template revision, by RebaseInstance or
+// by the runner's onResume update policy.
+type RebaseState int32
+
+const (
+	RebaseState_REBASE_STATE_UNSPECIFIED RebaseState = 0
+	// Accepted; the instance is being suspended and moved.
+	RebaseState_REBASE_STATE_IN_PROGRESS RebaseState = 1
+	// The instance is on the target revision. A suspended instance cold-boots on it at its next resume.
+	RebaseState_REBASE_STATE_SUCCEEDED RebaseState = 2
+	// The instance did not start on the target revision and is back on the one it had, with nothing lost.
+	RebaseState_REBASE_STATE_FAILED RebaseState = 3
+)
+
+// Enum value maps for RebaseState.
+var (
+	RebaseState_name = map[int32]string{
+		0: "REBASE_STATE_UNSPECIFIED",
+		1: "REBASE_STATE_IN_PROGRESS",
+		2: "REBASE_STATE_SUCCEEDED",
+		3: "REBASE_STATE_FAILED",
+	}
+	RebaseState_value = map[string]int32{
+		"REBASE_STATE_UNSPECIFIED": 0,
+		"REBASE_STATE_IN_PROGRESS": 1,
+		"REBASE_STATE_SUCCEEDED":   2,
+		"REBASE_STATE_FAILED":      3,
+	}
+)
+
+func (x RebaseState) Enum() *RebaseState {
+	p := new(RebaseState)
+	*p = x
+	return p
+}
+
+func (x RebaseState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (RebaseState) Descriptor() protoreflect.EnumDescriptor {
+	return file_devbox_v1_common_proto_enumTypes[9].Descriptor()
+}
+
+func (RebaseState) Type() protoreflect.EnumType {
+	return &file_devbox_v1_common_proto_enumTypes[9]
+}
+
+func (x RebaseState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use RebaseState.Descriptor instead.
+func (RebaseState) EnumDescriptor() ([]byte, []int) {
+	return file_devbox_v1_common_proto_rawDescGZIP(), []int{9}
 }
 
 // AutonomyPolicy is a runner's autonomy setting for new threads and the highest level a thread may use.
@@ -1347,15 +1415,15 @@ type AgentLaunch struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Agent   AgentType              `protobuf:"varint,1,opt,name=agent,proto3,enum=devbox.v1.AgentType" json:"agent,omitempty"`
 	Billing BillingMode            `protobuf:"varint,2,opt,name=billing,proto3,enum=devbox.v1.BillingMode" json:"billing,omitempty"`
-	// AgentCredential ID when billing is SUBSCRIPTION. The secret is fetched with GetInstanceCredentials.
+	// Linked AgentCredential ID. Empty for proxy and native Google sign-in.
 	CredentialId string `protobuf:"bytes,3,opt,name=credential_id,json=credentialId,proto3" json:"credential_id,omitempty"`
-	// `claude_oauth_token`, `codex_chatgpt_auth` or `codex_access_token`.
+	// Linked credential kind or `agy_oauth` for native Google sign-in.
 	CredentialKind string `protobuf:"bytes,4,opt,name=credential_kind,json=credentialKind,proto3" json:"credential_kind,omitempty"`
 	// Negotiate ACP v2 when the adapter serves it (DevboxRunner.spec.agents[].acpV2).
 	AcpV2 bool `protobuf:"varint,5,opt,name=acp_v2,json=acpV2,proto3" json:"acp_v2,omitempty"`
 	// Owner opted in to let collaborators prompt threads on this subscription-backed agent.
 	AllowCollaborators bool `protobuf:"varint,6,opt,name=allow_collaborators,json=allowCollaborators,proto3" json:"allow_collaborators,omitempty"`
-	// Models the console AI proxy serves this agent, set when billing is PROXY. Unset leaves the harness defaults.
+	// Allowed proxy models, or native ACP IDs for personal Antigravity billing.
 	ProxyModels   *ProxyModels `protobuf:"bytes,7,opt,name=proxy_models,json=proxyModels,proto3" json:"proxy_models,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1650,14 +1718,15 @@ const file_devbox_v1_common_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"H\n" +
 	"\x13ConfigOptionSetting\x12\x1b\n" +
 	"\tconfig_id\x18\x01 \x01(\tR\bconfigId\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value*\x97\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value*\xab\x01\n" +
 	"\tAgentType\x12\x1a\n" +
 	"\x16AGENT_TYPE_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11AGENT_TYPE_CLAUDE\x10\x01\x12\x14\n" +
 	"\x10AGENT_TYPE_CODEX\x10\x02\x12\x17\n" +
 	"\x13AGENT_TYPE_OPENCODE\x10\x03\x12\x15\n" +
 	"\x11AGENT_TYPE_GEMINI\x10\x04\x12\x11\n" +
-	"\rAGENT_TYPE_PI\x10\x05*\xa8\x02\n" +
+	"\rAGENT_TYPE_PI\x10\x05\x12\x12\n" +
+	"\x0eAGENT_TYPE_AGY\x10\x06*\xa8\x02\n" +
 	"\x0eInstanceStatus\x12\x1f\n" +
 	"\x1bINSTANCE_STATUS_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17INSTANCE_STATUS_PENDING\x10\x01\x12 \n" +
@@ -1667,11 +1736,12 @@ const file_devbox_v1_common_proto_rawDesc = "" +
 	"\x1cINSTANCE_STATUS_SNAPSHOTTING\x10\x05\x12\x1d\n" +
 	"\x19INSTANCE_STATUS_COMPLETED\x10\x06\x12\x1a\n" +
 	"\x16INSTANCE_STATUS_FAILED\x10\a\x12\x1d\n" +
-	"\x19INSTANCE_STATUS_CANCELLED\x10\b*b\n" +
+	"\x19INSTANCE_STATUS_CANCELLED\x10\b*|\n" +
 	"\vBillingMode\x12\x1c\n" +
 	"\x18BILLING_MODE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12BILLING_MODE_PROXY\x10\x01\x12\x1d\n" +
-	"\x19BILLING_MODE_SUBSCRIPTION\x10\x02*_\n" +
+	"\x19BILLING_MODE_SUBSCRIPTION\x10\x02\x12\x18\n" +
+	"\x14BILLING_MODE_API_KEY\x10\x03*_\n" +
 	"\bAutonomy\x12\x18\n" +
 	"\x14AUTONOMY_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fAUTONOMY_MANUAL\x10\x01\x12\x11\n" +
@@ -1710,7 +1780,7 @@ const file_devbox_v1_common_proto_rawDesc = "" +
 	"#BUSY_REASON_KIND_INTERACTIVE_STREAM\x10\x04\x12!\n" +
 	"\x1dBUSY_REASON_KIND_VIEWER_LEASE\x10\x05\x12#\n" +
 	"\x1fBUSY_REASON_KIND_DEFERRAL_LEASE\x10\x06\x12(\n" +
-	"$BUSY_REASON_KIND_PENDING_INTERACTION\x10\a*\x91\x02\n" +
+	"$BUSY_REASON_KIND_PENDING_INTERACTION\x10\a*\xac\x02\n" +
 	"\rSuspendReason\x12\x1e\n" +
 	"\x1aSUSPEND_REASON_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SUSPEND_REASON_IDLE\x10\x01\x12\x17\n" +
@@ -1719,7 +1789,13 @@ const file_devbox_v1_common_proto_rawDesc = "" +
 	"\"SUSPEND_REASON_DAEMON_UNRESPONSIVE\x10\x04\x12\x1b\n" +
 	"\x17SUSPEND_REASON_EVICTION\x10\x05\x12\x1b\n" +
 	"\x17SUSPEND_REASON_SNAPSHOT\x10\x06\x12#\n" +
-	"\x1fSUSPEND_REASON_HOME_UNAVAILABLE\x10\aBOZMgithub.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1;devboxv1b\x06proto3"
+	"\x1fSUSPEND_REASON_HOME_UNAVAILABLE\x10\a\x12\x19\n" +
+	"\x15SUSPEND_REASON_UPDATE\x10\b*~\n" +
+	"\vRebaseState\x12\x1c\n" +
+	"\x18REBASE_STATE_UNSPECIFIED\x10\x00\x12\x1c\n" +
+	"\x18REBASE_STATE_IN_PROGRESS\x10\x01\x12\x1a\n" +
+	"\x16REBASE_STATE_SUCCEEDED\x10\x02\x12\x17\n" +
+	"\x13REBASE_STATE_FAILED\x10\x03BOZMgithub.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1;devboxv1b\x06proto3"
 
 var (
 	file_devbox_v1_common_proto_rawDescOnce sync.Once
@@ -1733,7 +1809,7 @@ func file_devbox_v1_common_proto_rawDescGZIP() []byte {
 	return file_devbox_v1_common_proto_rawDescData
 }
 
-var file_devbox_v1_common_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
+var file_devbox_v1_common_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
 var file_devbox_v1_common_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_devbox_v1_common_proto_goTypes = []any{
 	(AgentType)(0),                // 0: devbox.v1.AgentType
@@ -1745,47 +1821,48 @@ var file_devbox_v1_common_proto_goTypes = []any{
 	(LeaseKind)(0),                // 6: devbox.v1.LeaseKind
 	(BusyReasonKind)(0),           // 7: devbox.v1.BusyReasonKind
 	(SuspendReason)(0),            // 8: devbox.v1.SuspendReason
-	(*AutonomyPolicy)(nil),        // 9: devbox.v1.AutonomyPolicy
-	(*ErrorDetail)(nil),           // 10: devbox.v1.ErrorDetail
-	(*Principal)(nil),             // 11: devbox.v1.Principal
-	(*RepositorySpec)(nil),        // 12: devbox.v1.RepositorySpec
-	(*Checkout)(nil),              // 13: devbox.v1.Checkout
-	(*IdlePolicy)(nil),            // 14: devbox.v1.IdlePolicy
-	(*Lease)(nil),                 // 15: devbox.v1.Lease
-	(*BusyReason)(nil),            // 16: devbox.v1.BusyReason
-	(*IdleState)(nil),             // 17: devbox.v1.IdleState
-	(*AgentLaunch)(nil),           // 18: devbox.v1.AgentLaunch
-	(*ProxyModels)(nil),           // 19: devbox.v1.ProxyModels
-	(*ConfigOptionSetting)(nil),   // 20: devbox.v1.ConfigOptionSetting
-	nil,                           // 21: devbox.v1.ErrorDetail.MetadataEntry
-	nil,                           // 22: devbox.v1.ProxyModels.AliasesEntry
-	(*durationpb.Duration)(nil),   // 23: google.protobuf.Duration
-	(*timestamppb.Timestamp)(nil), // 24: google.protobuf.Timestamp
+	(RebaseState)(0),              // 9: devbox.v1.RebaseState
+	(*AutonomyPolicy)(nil),        // 10: devbox.v1.AutonomyPolicy
+	(*ErrorDetail)(nil),           // 11: devbox.v1.ErrorDetail
+	(*Principal)(nil),             // 12: devbox.v1.Principal
+	(*RepositorySpec)(nil),        // 13: devbox.v1.RepositorySpec
+	(*Checkout)(nil),              // 14: devbox.v1.Checkout
+	(*IdlePolicy)(nil),            // 15: devbox.v1.IdlePolicy
+	(*Lease)(nil),                 // 16: devbox.v1.Lease
+	(*BusyReason)(nil),            // 17: devbox.v1.BusyReason
+	(*IdleState)(nil),             // 18: devbox.v1.IdleState
+	(*AgentLaunch)(nil),           // 19: devbox.v1.AgentLaunch
+	(*ProxyModels)(nil),           // 20: devbox.v1.ProxyModels
+	(*ConfigOptionSetting)(nil),   // 21: devbox.v1.ConfigOptionSetting
+	nil,                           // 22: devbox.v1.ErrorDetail.MetadataEntry
+	nil,                           // 23: devbox.v1.ProxyModels.AliasesEntry
+	(*durationpb.Duration)(nil),   // 24: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil), // 25: google.protobuf.Timestamp
 }
 var file_devbox_v1_common_proto_depIdxs = []int32{
 	3,  // 0: devbox.v1.AutonomyPolicy.default:type_name -> devbox.v1.Autonomy
 	3,  // 1: devbox.v1.AutonomyPolicy.max:type_name -> devbox.v1.Autonomy
 	5,  // 2: devbox.v1.ErrorDetail.reason:type_name -> devbox.v1.ErrorReason
-	21, // 3: devbox.v1.ErrorDetail.metadata:type_name -> devbox.v1.ErrorDetail.MetadataEntry
-	23, // 4: devbox.v1.IdlePolicy.activity_window:type_name -> google.protobuf.Duration
-	23, // 5: devbox.v1.IdlePolicy.grace_period:type_name -> google.protobuf.Duration
-	23, // 6: devbox.v1.IdlePolicy.max_deferral:type_name -> google.protobuf.Duration
-	23, // 7: devbox.v1.IdlePolicy.max_continuous_awake:type_name -> google.protobuf.Duration
-	23, // 8: devbox.v1.IdlePolicy.complete_after:type_name -> google.protobuf.Duration
+	22, // 3: devbox.v1.ErrorDetail.metadata:type_name -> devbox.v1.ErrorDetail.MetadataEntry
+	24, // 4: devbox.v1.IdlePolicy.activity_window:type_name -> google.protobuf.Duration
+	24, // 5: devbox.v1.IdlePolicy.grace_period:type_name -> google.protobuf.Duration
+	24, // 6: devbox.v1.IdlePolicy.max_deferral:type_name -> google.protobuf.Duration
+	24, // 7: devbox.v1.IdlePolicy.max_continuous_awake:type_name -> google.protobuf.Duration
+	24, // 8: devbox.v1.IdlePolicy.complete_after:type_name -> google.protobuf.Duration
 	6,  // 9: devbox.v1.Lease.kind:type_name -> devbox.v1.LeaseKind
-	11, // 10: devbox.v1.Lease.holder:type_name -> devbox.v1.Principal
-	24, // 11: devbox.v1.Lease.expires_at:type_name -> google.protobuf.Timestamp
-	24, // 12: devbox.v1.Lease.requested_until:type_name -> google.protobuf.Timestamp
+	12, // 10: devbox.v1.Lease.holder:type_name -> devbox.v1.Principal
+	25, // 11: devbox.v1.Lease.expires_at:type_name -> google.protobuf.Timestamp
+	25, // 12: devbox.v1.Lease.requested_until:type_name -> google.protobuf.Timestamp
 	7,  // 13: devbox.v1.BusyReason.kind:type_name -> devbox.v1.BusyReasonKind
-	24, // 14: devbox.v1.BusyReason.until:type_name -> google.protobuf.Timestamp
-	24, // 15: devbox.v1.IdleState.idle_since:type_name -> google.protobuf.Timestamp
-	16, // 16: devbox.v1.IdleState.busy_reasons:type_name -> devbox.v1.BusyReason
-	24, // 17: devbox.v1.IdleState.suspend_at:type_name -> google.protobuf.Timestamp
-	24, // 18: devbox.v1.IdleState.evaluated_at:type_name -> google.protobuf.Timestamp
+	25, // 14: devbox.v1.BusyReason.until:type_name -> google.protobuf.Timestamp
+	25, // 15: devbox.v1.IdleState.idle_since:type_name -> google.protobuf.Timestamp
+	17, // 16: devbox.v1.IdleState.busy_reasons:type_name -> devbox.v1.BusyReason
+	25, // 17: devbox.v1.IdleState.suspend_at:type_name -> google.protobuf.Timestamp
+	25, // 18: devbox.v1.IdleState.evaluated_at:type_name -> google.protobuf.Timestamp
 	0,  // 19: devbox.v1.AgentLaunch.agent:type_name -> devbox.v1.AgentType
 	2,  // 20: devbox.v1.AgentLaunch.billing:type_name -> devbox.v1.BillingMode
-	19, // 21: devbox.v1.AgentLaunch.proxy_models:type_name -> devbox.v1.ProxyModels
-	22, // 22: devbox.v1.ProxyModels.aliases:type_name -> devbox.v1.ProxyModels.AliasesEntry
+	20, // 21: devbox.v1.AgentLaunch.proxy_models:type_name -> devbox.v1.ProxyModels
+	23, // 22: devbox.v1.ProxyModels.aliases:type_name -> devbox.v1.ProxyModels.AliasesEntry
 	23, // [23:23] is the sub-list for method output_type
 	23, // [23:23] is the sub-list for method input_type
 	23, // [23:23] is the sub-list for extension type_name
@@ -1803,7 +1880,7 @@ func file_devbox_v1_common_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_devbox_v1_common_proto_rawDesc), len(file_devbox_v1_common_proto_rawDesc)),
-			NumEnums:      9,
+			NumEnums:      10,
 			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   0,

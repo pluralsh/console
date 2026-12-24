@@ -212,6 +212,91 @@ defmodule Console.Devboxes.IngestTest do
       assert %{idle: false, suspends_at: nil} = updated.idle_state
     end
 
+    test "it records the daemon version and the outcome of an update to another revision" do
+      inst = insert(:devbox_instance, status: :suspended, template_revision: "2")
+      cluster = inst.devbox.cluster
+
+      {:ok, moving} = Ingest.report_instance_status(%{
+        instance_id: inst.id,
+        status: :INSTANCE_STATUS_SUSPENDED,
+        generation: 1,
+        template_revision: 2,
+        rebase_state: :REBASE_STATE_IN_PROGRESS,
+        rebase_revision: 3
+      }, cluster)
+      assert moving.rebase_state == :in_progress
+      assert moving.rebase_revision == "3"
+
+      {:ok, updated} = Ingest.report_instance_status(%{
+        instance_id: inst.id,
+        status: :INSTANCE_STATUS_RUNNING,
+        generation: 2,
+        template_revision: 3,
+        daemon_version: "0.12.1",
+        rebase_state: :REBASE_STATE_SUCCEEDED,
+        rebase_revision: 3
+      }, cluster)
+      assert updated.template_revision == "3"
+      assert updated.daemon_version == "0.12.1"
+      assert updated.rebase_state == :succeeded
+      assert updated.last_rebased_at
+      refute updated.rebase_error
+
+      # the gateway repeats the outcome with every report, which isn't another update
+      {:ok, again} = Ingest.report_instance_status(%{
+        instance_id: inst.id,
+        status: :INSTANCE_STATUS_SUSPENDED,
+        generation: 3,
+        template_revision: 3,
+        rebase_state: :REBASE_STATE_SUCCEEDED,
+        rebase_revision: 3
+      }, cluster)
+      assert DateTime.compare(again.last_rebased_at, updated.last_rebased_at) == :eq
+
+      # and a report without one leaves it alone
+      {:ok, same} = Ingest.report_instance_status(%{instance_id: inst.id, status: :INSTANCE_STATUS_RUNNING, generation: 4}, cluster)
+      assert same.rebase_state == :succeeded
+      assert same.daemon_version == "0.12.1"
+    end
+
+    test "the deadline of a forced update follows the gateway's reports" do
+      inst = insert(:devbox_instance, status: :running, template_revision: "2")
+      cluster = inst.devbox.cluster
+      deadline = DateTime.add(DateTime.utc_now(), 600) |> DateTime.truncate(:second)
+
+      {:ok, warned} = Ingest.report_instance_status(%{
+        instance_id: inst.id,
+        status: :INSTANCE_STATUS_RUNNING,
+        generation: 1,
+        update_deadline: %{seconds: DateTime.to_unix(deadline), nanos: 0}
+      }, cluster)
+      assert DateTime.compare(warned.update_deadline_at, deadline) == :eq
+
+      # every report of the gateway's record carries it, so one without clears it
+      {:ok, cleared} = Ingest.report_instance_status(%{instance_id: inst.id, status: :INSTANCE_STATUS_RUNNING, generation: 2}, cluster)
+      refute cleared.update_deadline_at
+    end
+
+    test "a failed update keeps its reason and the revision the instance went back to" do
+      inst = insert(:devbox_instance, status: :suspended, template_revision: "2", rebase_state: :in_progress)
+
+      {:ok, failed} = Ingest.report_instance_status(%{
+        instance_id: inst.id,
+        status: :INSTANCE_STATUS_RUNNING,
+        generation: 1,
+        template_revision: 2,
+        rebase_state: :REBASE_STATE_FAILED,
+        rebase_message: "actor crashed: exit code 1",
+        rebase_revision: 3
+      }, inst.devbox.cluster)
+
+      assert failed.template_revision == "2"
+      assert failed.rebase_state == :failed
+      assert failed.rebase_error == "actor crashed: exit code 1"
+      assert failed.rebase_revision == "3"
+      refute failed.last_rebased_at
+    end
+
     test "it ignores stale generations" do
       inst = insert(:devbox_instance, status: :running, status_generation: 5)
 
@@ -347,6 +432,27 @@ defmodule Console.Devboxes.IngestTest do
       assert ready.repository_scope == "https://git.example/group/app"
       assert ready.fidelity == :memory
       assert ready.size_bytes == 1024
+    end
+
+    test "it saves the tag and revision of a snapshot as the gateway reports them" do
+      snapshot = insert(:devbox_snapshot, status: :pending, tag_ref: nil, template_revision: "3")
+
+      {:ok, ready} = Ingest.report_snapshot(reported_snapshot(snapshot, 2), snapshot.devbox.cluster)
+
+      assert ready.status == :ready
+      assert ready.tag_ref == "registry/x@sha256:1"
+      assert ready.fidelity == :filesystem
+      # a suspended instance moved to revision 3 that hasn't started on it yet is still on revision 2
+      assert ready.template_revision == "2"
+    end
+
+    test "it keeps the instance's revision when the gateway reports none" do
+      snapshot = insert(:devbox_snapshot, status: :pending, template_revision: "3")
+
+      {:ok, ready} = Ingest.report_snapshot(reported_snapshot(snapshot, 0), snapshot.devbox.cluster)
+
+      assert ready.status == :ready
+      assert ready.template_revision == "3"
     end
 
     test "it marks a snapshot failed" do
@@ -645,20 +751,23 @@ defmodule Console.Devboxes.IngestTest do
       refute refetch(thread).title == "nope"
     end
 
-    test "it charges usage deltas to the workbench budget, skipping subscription billing" do
+    test "it charges only proxy usage deltas to the workbench budget" do
       wb = insert(:workbench, budget: %Workbench.Budget{enabled: true, maximum: 1_000, min_free: 1, unit: :token, last: 1_000, last_updated: DateTime.utc_now()})
       inst = insert(:devbox_instance, workbench: wb)
       thread = insert(:devbox_instance_session, instance: inst)
       sub = insert(:devbox_instance_session, instance: inst)
+      direct = insert(:devbox_instance_session, instance: inst, agent: :agy)
 
       {:ok, _} = Ingest.upsert_instance_index(%{
         instance_id: inst.id,
         sessions: [
           %{thread_id: thread.id, revision: 1, usage: %{total_tokens: 100, cost: %{amount: 0.5}}},
-          %{thread_id: sub.id, revision: 1, usage: %{total_tokens: 500, billing: :BILLING_MODE_SUBSCRIPTION}}
+          %{thread_id: sub.id, revision: 1, usage: %{total_tokens: 500, billing: :BILLING_MODE_SUBSCRIPTION}},
+          %{thread_id: direct.id, revision: 1, usage: %{total_tokens: 200, billing: :BILLING_MODE_API_KEY}}
         ]
       }, inst.devbox.cluster)
 
+      assert refetch(direct).billing == "api_key"
       assert refetch(wb).budget.last == 900
 
       second = %{instance_id: inst.id, sessions: [%{thread_id: thread.id, revision: 2, usage: %{total_tokens: 150, cost: %{amount: 0.75}}}]}
@@ -768,6 +877,41 @@ defmodule Console.Devboxes.IngestTest do
   end
 
   describe "#devbox_pull_request/4" do
+    test "it still records the pull request when its caller is killed mid-create, and asks the scm to adopt on retry" do
+      insert(:scm_connection, default: true)
+      inst = insert(:devbox_instance)
+      thread = insert(:devbox_instance_session, instance: inst)
+      me = self()
+
+      expect(Console.Deployments.Pr.Dispatcher, :pr, fn _, _, _, _, _, _, opts ->
+        assert opts[:adopt_existing]
+        send(me, :scm_called)
+        receive do: (:continue -> :ok)
+        {:ok, %{url: "https://github.com/pluralsh/console/pull/7", title: "a pr"}}
+      end)
+
+      # stands in for the grpc handler, killed when the gateway's MCP client hangs up
+      caller = spawn(fn ->
+        # a grpc handler isn't a test process, but needs this one's db sandbox and mocks
+        Process.put(:"$callers", [me])
+        Ingest.devbox_pull_request(%{attributes: %{
+          repository: "https://github.com/pluralsh/console.git", title: "a pr", body: "",
+          base_branch: "main", head_branch: "devbox/branch"
+        }}, inst.id, thread.id, inst.devbox.cluster)
+      end)
+
+      assert_receive :scm_called
+      [task] = Task.Supervisor.children(Console.Devboxes.TaskSupervisor)
+      Process.exit(caller, :kill)
+      ref = Process.monitor(task)
+      send(task, :continue)
+      assert_receive {:DOWN, ^ref, _, _, _}, 5_000
+
+      pr = Console.Repo.get_by!(Console.Schema.PullRequest, url: "https://github.com/pluralsh/console/pull/7")
+      assert pr.devbox_instance_id == inst.id
+      assert pr.source == :mcp
+    end
+
     test "it creates an attributed pull request" do
       insert(:scm_connection, default: true)
       inst = insert(:devbox_instance)
@@ -854,7 +998,7 @@ defmodule Console.Devboxes.IngestTest do
       wb = insert(:workbench, read_bindings: [%{user_id: user.id}])
       inst = insert(:devbox_instance, user: user, workbench: wb)
       thread = insert(:devbox_instance_session, instance: inst)
-      run = insert(:agent_run, user: user, runner_type: :devbox, devbox_instance_id: inst.id,
+      run = insert_devbox_run( user: user, runner_type: :devbox, devbox_instance_id: inst.id,
         devbox_instance_session_id: thread.id)
       flow = insert(:flow)
       webhook = insert(:pull_request, flow: flow, url: "https://github.com/pluralsh/console/pull/42", metadata: %{"provider" => "github"})
@@ -933,5 +1077,20 @@ defmodule Console.Devboxes.IngestTest do
       assert Ingest.enum(:INSTANCE_STATUS_UNSPECIFIED, "instance_status_") == nil
       assert Ingest.enum("INSTANCE_STATUS_SOMETHING_UNKNOWN_XYZ", "instance_status_") == nil
     end
+  end
+
+  # A ReportSnapshot request as the gateway sends it, decoded the way the gRPC server decodes it.
+  defp reported_snapshot(snapshot, revision) do
+    %Devbox.V1.ReportSnapshotRequest{
+      snapshot_id: snapshot.id,
+      state: :SNAPSHOT_STATE_SUCCEEDED,
+      snapshot: %Devbox.V1.SnapshotRef{
+        snapshot_id: snapshot.id,
+        tag: "registry/x@sha256:1",
+        template_revision: revision,
+        fidelity: :SNAPSHOT_FIDELITY_FILESYSTEM
+      }
+    }
+    |> Console.GRPC.Devbox.Proto.to_map()
   end
 end

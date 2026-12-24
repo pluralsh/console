@@ -30,6 +30,8 @@ type fakeIngest struct {
 	reports []*devboxv1.ReportPullRequestRequest
 	prs     []*devboxv1.DevboxPullRequestRequest
 	prErr   error
+	// prCtxErrs are the call context's errors when each DevboxPullRequest arrived
+	prCtxErrs []error
 	// records are the PRs console knows, answering ListDevboxPullRequests; listErr makes it fail.
 	records []*devboxv1.DevboxPullRequestRecord
 	listErr error
@@ -83,9 +85,10 @@ func (f *fakeIngest) ReportPullRequest(_ context.Context, in *devboxv1.ReportPul
 	return &devboxv1.ReportPullRequestResponse{PullRequestId: "pr-1", Created: true}, nil
 }
 
-func (f *fakeIngest) DevboxPullRequest(_ context.Context, in *devboxv1.DevboxPullRequestRequest, _ ...grpc.CallOption) (*devboxv1.DevboxPullRequestResponse, error) {
+func (f *fakeIngest) DevboxPullRequest(ctx context.Context, in *devboxv1.DevboxPullRequestRequest, _ ...grpc.CallOption) (*devboxv1.DevboxPullRequestResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.prCtxErrs = append(f.prCtxErrs, ctx.Err())
 	if f.prErr != nil {
 		return nil, f.prErr
 	}

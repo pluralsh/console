@@ -41,6 +41,7 @@ defmodule Devbox.V1.StreamKind do
   field :STREAM_KIND_TERMINAL, 1
   field :STREAM_KIND_VNC, 2
   field :STREAM_KIND_PREVIEW, 3
+  field :STREAM_KIND_AGY_LOGIN, 4
 end
 
 defmodule Devbox.V1.CreateInstanceRequest do
@@ -76,6 +77,7 @@ defmodule Devbox.V1.CreateInstanceRequest do
   field :idempotency_key, 18, type: :string, json_name: "idempotencyKey"
   field :decision_review, 19, type: :bool, json_name: "decisionReview"
   field :agent_run, 20, type: :bool, json_name: "agentRun"
+  field :console_sign_in, 21, type: :bool, json_name: "consoleSignIn"
 end
 
 defmodule Devbox.V1.CreateInstanceResponse do
@@ -154,6 +156,36 @@ defmodule Devbox.V1.InstanceActionResponse do
   field :message, 3, type: :string
 end
 
+defmodule Devbox.V1.RebaseInstanceRequest do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "devbox.v1.RebaseInstanceRequest",
+    protoc_gen_elixir_version: "0.16.0",
+    syntax: :proto3
+
+  field :instance_id, 1, type: :string, json_name: "instanceId"
+  field :target_revision, 2, type: :int64, json_name: "targetRevision"
+  field :reason, 3, type: :string
+  field :requested_by, 4, type: Devbox.V1.Principal, json_name: "requestedBy"
+  field :only_if_idle, 5, type: :bool, json_name: "onlyIfIdle"
+end
+
+defmodule Devbox.V1.RebaseInstanceResponse do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "devbox.v1.RebaseInstanceResponse",
+    protoc_gen_elixir_version: "0.16.0",
+    syntax: :proto3
+
+  field :instance_id, 1, type: :string, json_name: "instanceId"
+  field :accepted, 2, type: :bool
+  field :status, 3, type: Devbox.V1.InstanceStatus, enum: true
+  field :target_revision, 4, type: :int64, json_name: "targetRevision"
+  field :message, 5, type: :string
+end
+
 defmodule Devbox.V1.SnapshotInstanceRequest do
   @moduledoc false
 
@@ -227,6 +259,27 @@ defmodule Devbox.V1.SetAgentBillingResponse do
 
   field :connection, 1, type: Devbox.V1.AgentConnection
   field :thread_ids, 2, repeated: true, type: :string, json_name: "threadIds"
+end
+
+defmodule Devbox.V1.SetConsoleSignInRequest do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "devbox.v1.SetConsoleSignInRequest",
+    protoc_gen_elixir_version: "0.16.0",
+    syntax: :proto3
+
+  field :instance_id, 1, type: :string, json_name: "instanceId"
+  field :enabled, 2, type: :bool
+end
+
+defmodule Devbox.V1.SetConsoleSignInResponse do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "devbox.v1.SetConsoleSignInResponse",
+    protoc_gen_elixir_version: "0.16.0",
+    syntax: :proto3
 end
 
 defmodule Devbox.V1.ThreadRef do
@@ -741,6 +794,10 @@ defmodule Devbox.V1.Control.Service do
   rpc :DeleteSnapshot, Devbox.V1.DeleteSnapshotRequest, Devbox.V1.DeleteSnapshotResponse
 
   rpc :SetAgentBilling, Devbox.V1.SetAgentBillingRequest, Devbox.V1.SetAgentBillingResponse
+
+  rpc :SetConsoleSignIn, Devbox.V1.SetConsoleSignInRequest, Devbox.V1.SetConsoleSignInResponse
+
+  rpc :RebaseInstance, Devbox.V1.RebaseInstanceRequest, Devbox.V1.RebaseInstanceResponse
 
   rpc :CreateThread, Devbox.V1.CreateThreadRequest, Devbox.V1.ThreadResponse
 

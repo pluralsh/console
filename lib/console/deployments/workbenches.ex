@@ -979,8 +979,9 @@ defmodule Console.Deployments.Workbenches do
         false -> {:error, "workbench budget is exhausted"}
       end
     end)
-    |> add_operation(:job, fn %{budget: %Workbench{id: wb_id} = wb} ->
-      %WorkbenchJob{user_id: user.id, workbench_id: wb_id}
+    |> add_operation(:elevation, fn _ -> job_elevation(attrs, user) end)
+    |> add_operation(:job, fn %{budget: %Workbench{id: wb_id} = wb, elevation: elevation_id} ->
+      %WorkbenchJob{user_id: user.id, workbench_id: wb_id, elevation_id: elevation_id}
       |> WorkbenchJob.changeset(
         attrs
         |> merge_modes(wb.modes, wb)
@@ -995,6 +996,19 @@ defmodule Console.Deployments.Workbenches do
     |> execute(extract: :job)
     |> notify(:create, user)
   end
+
+  # whoever follows up runs the job as themselves from then on, never under someone else's temporary credential
+  defp drop_foreign_elevation(cs, %WorkbenchJob{user_id: id}, %User{id: id}), do: cs
+  defp drop_foreign_elevation(cs, _, _), do: Ecto.Changeset.put_change(cs, :elevation_id, nil)
+
+  # only a user who opts in, while elevated in an interactive session, starts a job under their temporary credential
+  defp job_elevation(%{elevation_id: id}, user) when is_binary(id) do
+    case Console.Deployments.TemporaryCredentials.elevation(user, id) do
+      %{elevation: %{request_id: ^id}} -> {:ok, id}
+      _ -> {:error, "that isn't a live temporary credential of yours to run this job under"}
+    end
+  end
+  defp job_elevation(_, _), do: {:ok, nil}
 
   defp merge_modes(attrs, base_modes, %Workbench{modes: workbench_modes}) do
     base_modes
@@ -1246,6 +1260,7 @@ defmodule Console.Deployments.Workbenches do
         }
         |> merge_modes(job.modes, job.workbench)
         |> then(&WorkbenchJob.changeset(job, &1))
+        |> drop_foreign_elevation(job, user)
         |> Repo.update()
       end
     end)

@@ -9,7 +9,7 @@ import { RESUMING_REASON } from './devboxIdle'
 
 type StatusInput = Pick<
   DevboxInstanceTinyFragment,
-  'status' | 'statusReason' | 'foregroundState'
+  'status' | 'statusReason' | 'foregroundState' | 'needsReview'
 >
 
 // what an instance is doing, finer than its status: the gateway reports a box
@@ -43,14 +43,17 @@ export function instanceCondition(i: StatusInput): DevboxInstanceCondition {
     case DevboxInstanceStatus.Failed:
       return 'failed'
     default:
-      return i.foregroundState === DevboxForegroundState.RequiresAction
+      // needsReview also counts workbench MCP approvals, which the box's own
+      // foreground state can't report
+      return i.needsReview ||
+        i.foregroundState === DevboxForegroundState.RequiresAction
         ? 'needsYou'
         : 'running'
   }
 }
 
 export const CONDITION_LABEL: Record<DevboxInstanceCondition, string> = {
-  needsYou: 'Needs you',
+  needsYou: 'Needs review',
   running: 'Running',
   starting: 'Starting',
   resuming: 'Resuming',

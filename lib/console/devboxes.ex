@@ -211,6 +211,10 @@ defmodule Console.Devboxes do
     |> add_operation(:access, fn %{devbox: devbox} -> allow(devbox, user, :create) end)
     |> add_operation(:capacity, fn %{devbox: devbox} -> check_capacity(devbox) end)
     |> add_operation(:billing, fn %{devbox: devbox, workbench: wb} -> Billing.resolve(devbox, wb, user, attrs[:agent_billing]) end)
+    |> add_operation(:snapshot_billing, fn
+      %{snapshot: nil} -> {:ok, nil}
+      %{billing: billing} -> Billing.snapshot_allowed(%DevboxInstance{agent_billing: billing})
+    end)
     |> add_operation(:catalog, fn %{devbox: devbox, billing: billing} -> resolve_catalog(devbox, attrs, billing) end)
     |> add_operation(:repositories, fn %{devbox: devbox, workbench: wb} ->
       resolve_repositories(devbox, wb, attrs[:repositories])
@@ -316,13 +320,27 @@ defmodule Console.Devboxes do
          billing = Billing.for_agent(%DevboxInstance{agent_billing: agent_billing}, agent.type).billing,
          {:ok, model} <- resolve_model(agent, attrs[:model], billing),
          {:ok, opts} <- resolve_config_options(agent.config_options, attrs[:config_options]),
-         {:ok, opts} <- check_autonomy(devbox, opts) do
+         {:ok, opts} <- check_agent_options(devbox, agent.type, opts, agent.config_options, billing) do
       {:ok, %{agent: agent.type, model: model, config_options: opts}}
     else
       nil -> {:error, "agent #{attrs[:agent] || "default"} is not offered by devbox #{devbox.name}"}
       err -> err
     end
   end
+
+  @doc "Checks that the runner can start or import a session with this agent."
+  @spec check_agent(Devbox.t, Devbox.Agent.t) :: :ok | error
+  def check_agent(devbox, agent, billing \\ :proxy)
+  def check_agent(devbox, %Devbox.Agent{type: :agy} = agent, billing) do
+    cond do
+      agent.probe_status != :ok -> {:error, "Antigravity CLI has not passed the runner probe"}
+      Devbox.autonomy(devbox) != %{default: :full, max: :full} -> {:error, "Antigravity CLI requires a runner with full autonomy by default"}
+      billing != :proxy && offered_models(agent, billing) == [] -> {:error, "list the allowed Gemini models on the Antigravity runner"}
+      offered_models(agent, billing) == [] -> {:error, "allow a Vertex Gemini proxy model for Antigravity CLI"}
+      true -> :ok
+    end
+  end
+  def check_agent(_, _, _), do: :ok
 
   defp resolve_model(agent, %{model: model, provider: provider}, billing) do
     qualified = ProxyModels.model_id(provider, model)
@@ -348,20 +366,55 @@ defmodule Console.Devboxes do
   The models offered for a box's agent under a billing mode.  On the AI proxy these are the proxy's models (see
   `ProxyModels.narrow/3`); on a subscription, the probed catalog narrowed by the runner's allowlist.
   """
-  @spec offered_models(Devbox.Agent.t, :proxy | :subscription) :: [binary]
+  @spec offered_models(Devbox.Agent.t, :proxy | :subscription | :api_key) :: [binary]
   def offered_models(agent, billing \\ :proxy)
+  # Personal catalogs use native ACP IDs. A Vertex route can name a different
+  # model even after removing its prefix, so require an explicit native ID.
+  def offered_models(%Devbox.Agent{type: :agy} = agent, mode) when mode in [:subscription, :api_key] do
+    (agent.allowed_models || [])
+    |> Enum.filter(&Regex.match?(~r/\Agemini-[a-zA-Z0-9._-]+\z/, &1))
+    # ACP configOptions has a separate thought_level. Legacy modelId values
+    # combining the model and effort are rejected by session/set_config_option.
+    |> Enum.reject(&String.ends_with?(&1, ~w(-low -medium -high -xhigh)))
+    |> Enum.uniq()
+    |> Enum.sort_by(&(&1 != agent.default_model))
+  end
+  def offered_models(_, :api_key), do: []
   def offered_models(%Devbox.Agent{} = agent, :subscription), do: Devbox.Agent.offered_models(agent)
   def offered_models(%Devbox.Agent{} = agent, _),
     do: ProxyModels.narrow(agent, Devbox.Agent.offered_models(agent), ProxyModels.for_agent(agent.type))
 
   @doc "The model preselected for a box's agent, kept within `offered_models/2`"
-  @spec default_model(Devbox.Agent.t, :proxy | :subscription) :: binary | nil
+  @spec default_model(Devbox.Agent.t, :proxy | :subscription | :api_key) :: binary | nil
   def default_model(%Devbox.Agent{} = agent, billing \\ :proxy) do
     case {Devbox.Agent.default_model(agent), offered_models(agent, billing)} do
+      {_, []} when agent.type == :agy -> nil
       {m, []} -> m
       {m, offered} -> if m in offered, do: m, else: hd(offered)
     end
   end
+
+  @doc "Validates the selected options against the current runner policy, including options from an older session."
+  @spec check_agent_options(Devbox.t, atom, map, [map] | nil) :: {:ok, map} | error
+  def check_agent_options(devbox, agent, opts, catalog, billing \\ :proxy)
+  def check_agent_options(devbox, :agy, opts, catalog, billing) do
+    with %Devbox.Agent{} = agent <- Devbox.agent(devbox, :agy),
+         :ok <- check_agent(devbox, agent, billing) do
+      model_ids = for %{category: "model", config_id: id} <- catalog || [], do: id
+      selected = Map.take(opts, ["model" | model_ids])
+      models = offered_models(agent, billing)
+      cond do
+        Map.get(opts, "autonomy", "full") != "full" -> {:error, "Antigravity CLI requires full autonomy"}
+        Enum.any?(selected, fn {_, m} -> m not in models && "vertex/#{m}" not in models end) ->
+          {:error, "select an allowed Antigravity model"}
+        true -> {:ok, opts}
+      end
+    else
+      nil -> {:error, "Antigravity CLI is not offered by this devbox"}
+      err -> err
+    end
+  end
+  def check_agent_options(devbox, _, opts, _, _), do: check_autonomy(devbox, opts)
 
   @doc """
   Rejects an `autonomy` config option value above the box's cap. The probed catalog lists every level an agent
@@ -442,8 +495,16 @@ defmodule Console.Devboxes do
   defp resolve_repositories(_, _, _), do: {:ok, []}
 
   defp restore_fidelity(nil, _), do: nil
-  defp restore_fidelity(%DevboxSnapshot{template_revision: rev, fidelity: fidelity}, %Devbox{template_revision: rev}),
-    do: fidelity || :memory
+  # A snapshot holds the revision number its instance ran on (what the gateway reports), which is the box's
+  # `revision`; the box's `template_revision` is the template's name.  Numbers repeat across boxes, so the snapshot
+  # has to be of this box too.
+  defp restore_fidelity(%DevboxSnapshot{devbox_id: id, template_revision: rev, fidelity: fidelity}, %Devbox{id: id, revision: current})
+    when is_binary(rev) and is_integer(current) do
+    case Integer.parse(rev) do
+      {^current, ""} -> fidelity || :memory
+      _ -> :filesystem
+    end
+  end
   defp restore_fidelity(%DevboxSnapshot{}, _), do: :filesystem
 
   @doc """
@@ -510,6 +571,82 @@ defmodule Console.Devboxes do
       DevboxInstance.changeset(inst, %{agent_billing: billing}) |> Repo.update()
     end)
     |> execute()
+  end
+
+  @doc """
+  Lets (or stops) a console sign-in made inside the instance's box reach console as itself (owner only).  Off by
+  default: egress otherwise replaces Authorization on every console request from the box with the instance's narrow
+  console credential, so an agent in the box can't use a sign-in it finds there to act as the owner.  Turning it on
+  is that trade, which console still bounds to the owner's own sign-in (see `ConsoleWeb.Plugs.DevboxSignIn`).
+
+  Saved before the gateway call either way: on is reverted if the gateway refuses, and off stays off (console then
+  refuses sign-ins from the box even while egress still passes them).
+  """
+  @spec set_console_sign_in(binary, boolean, User.t) :: instance_resp
+  def set_console_sign_in(id, enabled, %User{id: uid} = user) when is_boolean(enabled) do
+    with %DevboxInstance{user_id: ^uid} = inst <- get_instance!(id),
+         {:ok, inst} <- ensure_live(inst),
+         {:ok, updated} <- save_console_sign_in(inst, enabled, user) do
+      # sockets only check the opt-in as they connect, so blocking closes the open ones
+      unless enabled, do: revoke_console_sign_ins(updated.id)
+      case Control.set_console_sign_in(updated, enabled) |> control_result(updated) do
+        {:ok, updated} -> notify({:ok, updated}, :update)
+        err ->
+          if enabled, do: save_console_sign_in(updated, false, user)
+          err
+      end
+    else
+      %DevboxInstance{} -> {:error, "only the instance's owner can let a console sign-in through"}
+      err -> err
+    end
+  end
+
+  @sign_in_header "x-plural-devbox-instance"
+
+  @doc "The header egress tags every console request from a devbox with, naming its instance"
+  def sign_in_header(), do: @sign_in_header
+
+  @doc """
+  Whether a user's own console sign-in may be used from the devbox instance a request came from (`nil` when it
+  didn't come from one): only the instance's owner's, and only while they've opted in and it's live.  Egress sets the
+  instance on every console request from a box, so a sign-in found in a box can't be used from it without that.
+  """
+  @spec console_sign_in_allowed?(binary | nil, User.t | term) :: boolean
+  def console_sign_in_allowed?(nil, _), do: true
+  def console_sign_in_allowed?(id, %User{id: uid}) when is_binary(id) do
+    with {:ok, id} <- Ecto.UUID.cast(id),
+         %DevboxInstance{console_sign_in: true, user_id: ^uid} = inst <- Repo.get(DevboxInstance, id) do
+      not DevboxInstance.terminal?(inst)
+    else
+      _ -> false
+    end
+  end
+  def console_sign_in_allowed?(_, _), do: false
+
+  @doc """
+  The topic the sockets a sign-in opened from a devbox instance listen on, so they close when the owner blocks
+  sign-ins from it or it ends (`ConsoleWeb.UserSocket` uses it as its socket id; `ConsoleWeb.GraphqlWSSocket`
+  subscribes to it)
+  """
+  def sign_in_topic(instance_id), do: "devbox_sign_in:#{instance_id}"
+
+  @doc "Closes every socket a sign-in opened from the instance (see `sign_in_topic/1`)"
+  def revoke_console_sign_ins(instance_id) do
+    topic = sign_in_topic(instance_id)
+    Phoenix.PubSub.broadcast(Console.PubSub, topic, %Phoenix.Socket.Broadcast{topic: topic, event: "disconnect", payload: %{}})
+  end
+
+  @doc "The devbox instance a socket's connection came from, from its `x_headers` connect info"
+  @spec sign_in_instance([{binary, binary}] | nil) :: binary | nil
+  def sign_in_instance(x_headers) when is_list(x_headers) do
+    Enum.find_value(x_headers, fn {k, v} -> String.downcase(k) == @sign_in_header && v end)
+  end
+  def sign_in_instance(_), do: nil
+
+  defp save_console_sign_in(inst, enabled, user) do
+    DevboxInstance.console_sign_in_changeset(inst, enabled)
+    |> allow(user, :prompt)
+    |> when_ok(:update)
   end
 
   @doc """
@@ -677,6 +814,7 @@ defmodule Console.Devboxes do
     start_transaction()
     |> add_operation(:instance, fn _ -> ensure_status(get_instance!(instance_id), [:running, :suspended]) end)
     |> add_operation(:access, fn %{instance: inst} -> allow(inst, user, :prompt) end)
+    |> add_operation(:snapshot_billing, fn %{instance: inst} -> Billing.snapshot_allowed(inst) end)
     |> add_operation(:snapshot, fn %{instance: inst} ->
       %DevboxSnapshot{
         workbench_id: inst.workbench_id,
@@ -1012,9 +1150,46 @@ defmodule Console.Devboxes do
     dt
   end
 
+  @doc "The subscription topic of a user's own devbox instances, which their awaiting review panel follows"
+  @spec review_topic(binary) :: binary
+  def review_topic(user_id), do: "users:#{user_id}:devbox_reviews"
+
+  @doc """
+  Tells an instance's owner its review state may have changed when that's decided outside the instance row, as a
+  workbench MCP approval raised or settled on one of its threads is: their awaiting review panel follows their
+  instances, so it learns of it without polling.
+  """
+  @spec publish_review(binary) :: :ok
+  def publish_review(instance_id) do
+    case Repo.get(DevboxInstance, instance_id) do
+      %DevboxInstance{user_id: uid} = inst when is_binary(uid) ->
+        Absinthe.Subscription.publish(ConsoleWeb.Endpoint, %{payload: inst, delta: :update},
+          devbox_review_delta: review_topic(uid))
+        :ok
+      _ -> :ok
+    end
+  rescue
+    # a failed publish costs the owner a prompt update (their panel's poll catches it up), never the caller's write
+    e ->
+      Logger.error("failed to publish devbox review for #{instance_id}: #{Exception.message(e)}")
+      :ok
+  end
+
   def notify({:ok, %DevboxInstance{} = inst}, :create), do: Live.notify(PubSub.DevboxInstanceCreated, inst)
-  def notify({:ok, %DevboxInstance{} = inst}, :update), do: Live.notify(PubSub.DevboxInstanceUpdated, inst)
-  def notify({:ok, %DevboxInstance{} = inst}, :end), do: Live.notify(PubSub.DevboxInstanceEnded, inst)
+  def notify({:ok, %DevboxInstance{} = inst}, :update) do
+    revoke_if_ended(inst)
+    Live.notify(PubSub.DevboxInstanceUpdated, inst)
+  end
+  def notify({:ok, %DevboxInstance{} = inst}, :end) do
+    revoke_if_ended(inst)
+    Live.notify(PubSub.DevboxInstanceEnded, inst)
+  end
   def notify({:ok, %DevboxSnapshot{} = snap}, :update), do: Live.notify(PubSub.DevboxSnapshotUpdated, snap)
   def notify(pass, _), do: pass
+
+  # an ended instance's opt-in no longer holds, so its sign-in sockets close (ingest reports the end as an update)
+  defp revoke_if_ended(%DevboxInstance{console_sign_in: true} = inst) do
+    if DevboxInstance.terminal?(inst), do: revoke_console_sign_ins(inst.id)
+  end
+  defp revoke_if_ended(_), do: :ok
 end

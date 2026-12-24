@@ -146,8 +146,9 @@ defmodule Console.Hydra.Client do
   defp admin?(%User{roles: %{admin: true}}), do: true
   defp admin?(_), do: false
 
+  # jit groups never leave the console, not even a live elevation's
   defp user_groups(%User{groups: groups}) when is_list(groups),
-    do: Enum.map(groups, & &1.name)
+    do: Enum.map(groups, & &1.name) |> Enum.reject(&Console.Schema.Group.jit_name?/1)
   defp user_groups(_), do: []
 
   defp admin_url(path), do: "#{conf(:hydra_admin)}#{path}"

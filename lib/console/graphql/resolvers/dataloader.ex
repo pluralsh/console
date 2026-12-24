@@ -184,3 +184,40 @@ defmodule Console.GraphQl.Resolvers.FlowSummaryLoader do
     end)
   end
 end
+
+defmodule Console.GraphQl.Resolvers.DevboxReviewLoader do
+  @moduledoc """
+  Whether each devbox instance has a thread waiting on a person, batched for lists of instances: a permission
+  request or question the daemon reports (its foreground state), or a workbench MCP approval console raised on a
+  thread, which the daemon doesn't know of. Either puts the thread in the `:needs_review` stage.
+  """
+  import Absinthe.Resolution.Helpers, only: [on_load: 2]
+  import Ecto.Query
+  alias Console.Repo
+  alias Console.Schema.DevboxInstanceSession
+
+  def data(_) do
+    Dataloader.KV.new(&query/2, max_concurrency: 1)
+  end
+
+  def query(:needs_review, ids) do
+    ids = MapSet.to_list(ids)
+    reviewing =
+      DevboxInstanceSession.for_stages([:needs_review])
+      |> where([s], s.instance_id in ^ids)
+      |> distinct(true)
+      |> select([s], s.instance_id)
+      |> Repo.all()
+      |> MapSet.new()
+
+    Map.new(ids, & {&1, MapSet.member?(reviewing, &1)})
+  end
+
+  # the daemon's own report settles it without a query
+  def resolve(%{foreground_state: :requires_action}, _, _), do: {:ok, true}
+  def resolve(%{id: id}, _, %{context: %{loader: loader}}) do
+    loader
+    |> Dataloader.load(__MODULE__, :needs_review, id)
+    |> on_load(fn loader -> {:ok, Dataloader.get(loader, __MODULE__, :needs_review, id)} end)
+  end
+end

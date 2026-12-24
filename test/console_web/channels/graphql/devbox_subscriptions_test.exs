@@ -38,6 +38,56 @@ defmodule ConsoleWeb.GraphQl.DevboxSubscriptionsTest do
     end
   end
 
+  describe "devboxReviewDelta" do
+    @review """
+      subscription { devboxReviewDelta { delta payload { id needsReview } } }
+    """
+
+    test "owners hear of their own instances, with whether they need review" do
+      user = insert(:user)
+      inst = insert(:devbox_instance, user: user, workbench: insert(:workbench, read_bindings: [%{user_id: user.id}]))
+      {:ok, socket} = establish_socket(user)
+      ref = push_doc(socket, @review)
+      assert_reply(ref, :ok, %{subscriptionId: _})
+
+      Rtc.handle_event(%PubSub.DevboxInstanceUpdated{item: %{inst | foreground_state: :requires_action}})
+
+      assert_push("subscription:data", %{result: %{data: %{"devboxReviewDelta" => delta}}})
+      assert delta["payload"] == %{"id" => inst.id, "needsReview" => true}
+    end
+
+    test "nobody else hears of them" do
+      inst = insert(:devbox_instance)
+      {:ok, socket} = establish_socket(insert(:user))
+      ref = push_doc(socket, @review)
+      assert_reply(ref, :ok, %{subscriptionId: _})
+
+      Rtc.handle_event(%PubSub.DevboxInstanceUpdated{item: %{inst | foreground_state: :requires_action}})
+
+      refute_push("subscription:data", _, 200)
+    end
+
+    test "a workbench MCP approval raised on a thread reaches its owner" do
+      user = insert(:user)
+      wb = insert(:workbench, read_bindings: [%{user_id: user.id}])
+      inst = insert(:devbox_instance, user: user, workbench: wb)
+      thread = insert(:devbox_instance_session, instance: inst, user: user)
+      {:ok, approval} = Console.AI.Workbench.MCP.Approvals.create(
+        %{tool: "exec_k8s_pod", arguments: %{"command" => "ls"}, session_id: thread.id, instance_id: inst.id},
+        wb,
+        user
+      )
+      {:ok, socket} = establish_socket(user)
+      ref = push_doc(socket, @review)
+      assert_reply(ref, :ok, %{subscriptionId: _})
+
+      {:ok, _} = Console.Devboxes.Threads.raise_mcp_approval(approval, "exec ls")
+
+      assert_push("subscription:data", %{result: %{data: %{"devboxReviewDelta" => delta}}})
+      assert delta["payload"] == %{"id" => inst.id, "needsReview" => true}
+    end
+  end
+
   describe "devboxThreadDelta" do
     test "thread updates are broadcast per instance" do
       user = insert(:user)

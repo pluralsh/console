@@ -848,6 +848,57 @@ defmodule Console.Deployments.GitTest do
     end
   end
 
+  describe "#upsert_pull_request/2" do
+    test "it emits a merge cron event when the cron is first set" do
+      pr = insert(:pull_request, status: :open)
+
+      {:ok, pr} = Git.upsert_pull_request(%{merge_cron: "*/5 * * * *"}, pr.url)
+
+      assert pr.merge_cron == "*/5 * * * *"
+      assert_receive {:event, %PubSub.PullRequestMergeCronSet{item: %{id: id}}}
+      assert id == pr.id
+      assert_receive {:event, %PubSub.PullRequestUpdated{}}
+    end
+
+    test "it emits a merge cron event when the cron changes" do
+      pr = insert(:pull_request, status: :open, merge_cron: "*/5 * * * *")
+
+      {:ok, _} = Git.upsert_pull_request(%{merge_cron: "0 * * * *"}, pr.url)
+
+      assert_receive {:event, %PubSub.PullRequestMergeCronSet{}}
+    end
+
+    test "it doesn't emit a merge cron event for other pr updates" do
+      pr = insert(:pull_request, status: :open, merge_cron: "*/5 * * * *")
+
+      {:ok, _} = Git.upsert_pull_request(%{merge_cron: "*/5 * * * *", title: "new title"}, pr.url)
+      {:ok, _} = Git.upsert_pull_request(%{status: :merged}, pr.url)
+
+      assert_receive {:event, %PubSub.PullRequestUpdated{}}
+      refute_receive {:event, %PubSub.PullRequestMergeCronSet{}}
+    end
+
+    test "it doesn't emit a merge cron event when the cron is removed" do
+      pr = insert(:pull_request, status: :open, merge_cron: "*/5 * * * *")
+
+      {:ok, _} = Git.upsert_pull_request(%{merge_cron: nil}, pr.url)
+
+      refute_receive {:event, %PubSub.PullRequestMergeCronSet{}}
+    end
+
+    test "it emits a merge cron event for a new pr created with a cron" do
+      cluster = insert(:cluster)
+
+      {:ok, _} = Git.upsert_pull_request(%{
+        cluster_id: cluster.id,
+        title: "a pr",
+        merge_cron: "*/5 * * * *"
+      }, "https://github.com/pluralsh/console/pull/1234")
+
+      assert_receive {:event, %PubSub.PullRequestMergeCronSet{}}
+    end
+  end
+
   describe "#upsert_pr_governance/2" do
     test "it can create a new governance controller" do
       admin = admin_user()
@@ -889,6 +940,25 @@ defmodule Console.Deployments.GitTest do
       {:error, _} = Git.auto_merge(pr)
 
       assert refetch(pr).merge_attempt_at
+    end
+
+    test "it waits for the next cron tick if the scm refuses the merge" do
+      insert(:scm_connection, default: true)
+      past = Timex.now() |> Timex.shift(hours: -1)
+      pr = insert(:pull_request,
+        url: "https://github.com/pluralsh/console/pull/1",
+        status: :open,
+        approver: "someone@example.com",
+        merge_cron: "*/5 * * * *",
+        merge_attempt_at: past
+      )
+      expect(Tentacat.Pulls, :merge, fn _, "pluralsh", "console", "1", _ ->
+        {405, %{"message" => "Pull Request is not mergeable"}, :ok}
+      end)
+
+      {:error, _} = Git.auto_merge(pr)
+
+      assert Timex.after?(refetch(pr).merge_attempt_at, Timex.now())
     end
 
     test "it errors if the pr is in a terminal state" do

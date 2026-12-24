@@ -11,6 +11,9 @@ import (
 )
 
 const (
+	geminiAPIHost             = "generativelanguage.googleapis.com"
+	agyUserInfoHost           = "www.googleapis.com"
+	agyLicenseHost            = "businessaicode.googleapis.com"
 	defaultActorJWTExpiration = 900
 	authorizationHeader       = rules.AuthorizationHeader
 	bearerPrefix              = "Bearer "
@@ -93,7 +96,13 @@ func BuildPolicy(info InstanceInfo) Policy {
 	}
 
 	if console := normalizeHost(info.ConsoleHost); console != "" {
-		b.Add(Rule{Host: console, Scheme: SchemeHTTPS, InjectHeader: authorizationHeader, SecretURI: SecretURI(id, KindConsole, "")})
+		if info.ConsoleSignIn {
+			// Substrate would replace any Authorization, a sign-in's too; the authz processor injects the
+			// console credential for the placeholder only (see consoleSignIn in authz.go)
+			b.Add(Rule{Host: console, Scheme: SchemeHTTPS})
+		} else {
+			b.Add(Rule{Host: console, Scheme: SchemeHTTPS, InjectHeader: authorizationHeader, SecretURI: SecretURI(id, KindConsole, "")})
+		}
 	}
 	if ai := normalizeHost(info.AIProxyHost); ai != "" {
 		b.Add(Rule{Host: ai, Scheme: SchemeHTTPS, InjectHeader: authorizationHeader, SecretURI: SecretURI(id, KindAIProxy, "")})
@@ -139,6 +148,22 @@ func BuildPolicy(info InstanceInfo) Policy {
 		b.Add(Rule{Host: "auth.openai.com", Scheme: SchemeHTTPS})
 	}
 
+	if billsTo(info.AgentBilling, "agy", "api_key") {
+		b.Add(Rule{Host: geminiAPIHost, Scheme: SchemeHTTPS, InjectHeader: "x-goog-api-key", SecretURI: SecretURI(id, KindGeminiAPIKey, "")})
+	}
+	if subscriptionBilling(info.AgentBilling, "agy") {
+		// After OAuth, agy reads the profile and available licenses. Use inspected HTTPS
+		// so authzServer can limit these shared hosts to the two exact GETs.
+		for _, host := range []string{agyUserInfoHost, agyLicenseHost} {
+			if !runnerAllowsHTTPS(&info, host) {
+				b.Add(Rule{Host: host, Scheme: SchemeHTTPS})
+			}
+		}
+		for _, host := range []string{"oauth2.googleapis.com", "cloudcode-pa.googleapis.com", "daily-cloudcode-pa.googleapis.com"} {
+			b.Add(Rule{Host: host, Scheme: SchemeHTTPS})
+		}
+	}
+
 	for _, h := range info.CloudIdentityHosts {
 		b.Add(Rule{Host: normalizeHost(h), Scheme: SchemeHTTPS})
 	}
@@ -157,6 +182,27 @@ func BuildPolicy(info InstanceInfo) Policy {
 	return b.Policy()
 }
 
+// A login-specific rule must not replace a runner's broader grant or TLS
+// passthrough. Substrate's *.example.com matches exactly one DNS label.
+func runnerAllowsHTTPS(info *InstanceInfo, host string) bool {
+	_, suffix, _ := strings.Cut(host, ".")
+	matches := func(pattern string) bool {
+		h := normalizeHost(pattern)
+		return h == host || h == "*" || h == "*."+suffix
+	}
+	for _, e := range info.HTTPAllowlist {
+		if !e.Cleartext && (e.Port == 0 || e.Port == 443) && matches(e.Host) {
+			return true
+		}
+	}
+	for _, h := range info.CloudIdentityHosts {
+		if matches(h) {
+			return true
+		}
+	}
+	return false
+}
+
 // BuildGoldenPolicy is rules.BuildGoldenPolicy.
 func BuildGoldenPolicy(runner string, repositories []string) Policy {
 	return rules.BuildGoldenPolicy(runner, repositories)
@@ -165,10 +211,14 @@ func BuildGoldenPolicy(runner string, repositories []string) Policy {
 // RepositoryHosts are the distinct SCM hosts of repository URLs, in order.
 func RepositoryHosts(repositories []string) []string { return rules.RepositoryHosts(repositories) }
 
-// subscriptionBilling reports whether agent ("claude" or "codex") bills through the user's own plan.
+// subscriptionBilling reports whether the agent uses the owner’s personal account.
 func subscriptionBilling(billing map[string]string, agent string) bool {
+	return billsTo(billing, agent, "subscription")
+}
+
+func billsTo(billing map[string]string, agent, mode string) bool {
 	for k, v := range billing {
-		if normalizeAgent(k) == agent && normalizeBilling(v) == "subscription" {
+		if normalizeAgent(k) == agent && normalizeBilling(v) == mode {
 			return true
 		}
 	}

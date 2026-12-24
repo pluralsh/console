@@ -66,6 +66,23 @@ function CrumbSelectTrigger({
   )
 }
 
+// the same trigger as a button, for crumbs that open their own popover
+export function CrumbTriggerButton({
+  label,
+  ...props
+}: { label: ReactNode } & ComponentProps<'button'>) {
+  return (
+    <CrumbSelectTriggerSC
+      as="button"
+      type="button"
+      {...props}
+    >
+      <span className="label">{label}</span>
+      <UpDownChevron />
+    </CrumbSelectTriggerSC>
+  )
+}
+
 function UpDownChevron() {
   return (
     <svg
@@ -87,6 +104,7 @@ function UpDownChevron() {
 }
 
 const CrumbSelectTriggerSC = styled.div(({ theme }) => ({
+  ...theme.partials.reset.button,
   ...theme.partials.text.caption,
   display: 'inline-flex',
   alignItems: 'center',

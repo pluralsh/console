@@ -58,6 +58,7 @@ defmodule Console.Schema.PullRequest do
     field :comment_id,         :string,  virtual: true
     field :fresh,              :boolean, virtual: true, default: false
     field :governance_changed, :boolean, virtual: true, default: false
+    field :merge_cron_changed, :boolean, virtual: true, default: false
 
     embeds_one :difficulty, Difficulty, on_replace: :update do
       field :type,  Console.Schema.PullRequest.ChangeType
@@ -353,7 +354,7 @@ defmodule Console.Schema.PullRequest do
     |> foreign_key_constraint(:flow_id)
     |> put_new_change(:notifications_policy_id, &Ecto.UUID.generate/0)
     |> unique_constraint(:url)
-    |> change_markers(governance_id: :governance_changed)
+    |> change_markers(governance_id: :governance_changed, merge_cron: :merge_cron_changed)
     |> next_merge_attempt()
     |> validate_required(~w(url title)a)
   end
@@ -393,8 +394,10 @@ defmodule Console.Schema.PullRequest do
     |> add_cron_changes(cs)
   end
 
+  # schedule from now rather than the last attempt, so a long-overdue pr doesn't walk through every missed cron tick
+  # one poll at a time
   def next_merge_attempt(cs, cron) when is_binary(cron) do
-    get_next_attempt(cron || get_field(cs, :merge_cron), get_field(cs, :merge_attempt_at))
+    get_next_attempt(cron, nil)
     |> add_cron_changes(cs)
   end
 

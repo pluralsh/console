@@ -338,7 +338,7 @@ juicefs:
   image:
     repository: ghcr.io/pluralsh/devbox-juicefs
     # -- The deployment-operator release; each release's agent-substrate PR pins it. Required unless digest is set.
-    tag: "0.6.82"
+    tag: "0.6.83"
     digest: ""
   # -- The filesystem's name; its objects live under <name>/ in the bucket.
   name: devbox-homes
@@ -356,7 +356,7 @@ juicefs:
     gid: 1000
     mode: "0755"
   # -- SPIFFE IDs allowed to call the controller. Empty: ate-api-server and, with devboxes.enabled, the
-  # devbox-gateway, which seeds homes from snapshots.
+  # devbox-gateway, which seeds homes from their revision's golden home and from snapshots.
   allowedClients: []
   serviceAccount:
     # -- Workload identity for the bucket (IRSA, GKE Workload Identity). The controller and every node plugin
@@ -414,7 +414,7 @@ zerofs:
   image:
     repository: ghcr.io/pluralsh/devbox-zerofs
     # -- The deployment-operator release; each release's agent-substrate PR pins it. Required unless digest is set.
-    tag: "0.6.82"
+    tag: "0.6.83"
     digest: ""
   # -- The StorageClass DevboxRunners name (provisioner zerofs.devbox.plural.sh).
   storageClassName: devbox-zerofs
@@ -435,7 +435,8 @@ zerofs:
     existingSecret:
       name: ""
       key: password
-  # -- SPIFFE IDs allowed to call the controller. Empty: ate-api-server.
+  # -- SPIFFE IDs allowed to call the controller. Empty: ate-api-server and, with devboxes.enabled, the
+  # devbox-gateway, which seeds homes from their revision's golden home.
   allowedClients: []
   serviceAccount:
     # -- Workload identity for the bucket (IRSA, GKE Workload Identity). The controller deletes homes; every node
@@ -503,7 +504,7 @@ block:
   image:
     repository: ghcr.io/pluralsh/devbox-block
     # -- The deployment-operator release; each release's agent-substrate PR pins it. Required unless digest is set.
-    tag: "0.6.82"
+    tag: "0.6.83"
     digest: ""
   # -- The provider, by CSI driver name, e.g. ebs.csi.aws.com. Empty: the provisioner of the cluster's default
   # StorageClass (in-tree names map to their CSI driver). The controller checks the provider's CSIDriver, the
@@ -525,7 +526,9 @@ block:
     uid: 1000
     gid: 1000
     mode: "0755"
-  # -- SPIFFE IDs allowed to call the controller. Empty: ate-api-server.
+  # -- SPIFFE IDs allowed to call the controller. Empty: ate-api-server and, with devboxes.enabled, the
+  # devbox-gateway, which may only claim and seed homes. A custom list must include the gateway for Block instances
+  # to move between revisions.
   allowedClients: []
   # The driver's pods request and limit CPU and memory, have liveness and readiness probes, and run as non-root with
   # a read-only root filesystem where they can, so common admission policies pass them. The node plugin has to be
@@ -798,7 +801,7 @@ assetStaging:
   # -- An image that ships /usr/local/bin/microvm-assets. The deployment-operator
   # image does, so installs that already vendor it need nothing extra. Each deployment-operator release's
   # agent-substrate PR pins it; until a release has the binary, it's the master build that added it.
-  image: ghcr.io/pluralsh/deployment-operator:0.6.82
+  image: ghcr.io/pluralsh/deployment-operator:0.6.83
   # -- gocloud.dev blob URL. Defaults to <assetScheme>://<assetBucket> (Azure:
   # azblob://<container>?storage_account=<account from accountUrl>).
   bucketUrl: ""

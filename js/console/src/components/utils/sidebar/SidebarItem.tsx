@@ -10,6 +10,9 @@ import { Link, LinkProps } from 'react-router-dom'
 type SidebarItemProps = ComponentPropsWithRef<'button'> & {
   tooltip?: ReactNode
   expandedLabel?: string
+  // shown instead of the label when expanded (e.g. a wordmark), the label
+  // still naming it for screen readers
+  expandedContent?: ReactNode
   active?: boolean
 } & ({ asLink?: never } | ({ asLink: true } & LinkProps))
 
@@ -22,22 +25,39 @@ export function navInteractionFill(fillAccent: string, amount: number) {
   }
 }
 
-// Expanded items stretch across their section, bleeding into its padding, so
-// every icon sits the same distance from the sidebar edge (as the collapse
-// toggle's) whatever wraps the item. Collapsed ones are centered squares.
+// the sidebar items' fills, kept soft on light chrome, for rows that should
+// highlight like them
+export function navItemFill(theme: DefaultTheme, state: 'active' | 'hover') {
+  if (theme.mode === 'light')
+    return navInteractionFill(
+      theme.colors['fill-accent'],
+      state === 'active' ? 0.04 : 0.025
+    )
+  return theme.colors[
+    state === 'active' ? 'fill-zero-selected' : 'fill-zero-hover'
+  ]
+}
+
+// Expanded items stretch across their section, inside its padding, so their
+// fills stand clear of the sidebar's edges and every icon sits the same
+// distance from them (as the collapse toggle's). Collapsed ones are centered
+// squares.
+export const SIDEBAR_ITEM_SIZE = '2rem'
+// the items' icons and labels, a step smaller than the page's
+export const SIDEBAR_ICON_SIZE = '0.875rem'
+
 export function sidebarItemLayout(theme: DefaultTheme, isExpanded: boolean) {
   return {
     flexShrink: 0,
     flexGrow: 0,
-    height: 40,
-    padding: theme.spacing.small,
+    height: SIDEBAR_ITEM_SIZE,
+    padding: `0 ${theme.spacing.small}`,
     ...(isExpanded
       ? {
           alignSelf: 'stretch',
           width: 'auto',
-          margin: `0 -${theme.spacing.xsmall}`,
         }
-      : { alignSelf: 'center', width: 40 }),
+      : { alignSelf: 'center', width: SIDEBAR_ITEM_SIZE }),
   } as const
 }
 
@@ -45,6 +65,7 @@ export function SidebarItem({
   asLink,
   tooltip,
   expandedLabel,
+  expandedContent,
   active,
   children,
   ...props
@@ -68,7 +89,14 @@ export function SidebarItem({
         $isExpanded={isExpanded}
       >
         {children}
-        {isExpanded && expandedLabel ? (
+        {isExpanded && expandedContent ? (
+          <span
+            aria-label={expandedLabel}
+            css={{ display: 'flex', minWidth: 0 }}
+          >
+            {expandedContent}
+          </span>
+        ) : isExpanded && expandedLabel ? (
           <span
             title={expandedLabel}
             css={{ ...TRUNCATE, minWidth: 0 }}
@@ -99,8 +127,11 @@ const ItemSC = styled.button<{
     gap: theme.spacing.xsmall,
     textDecoration: 'none',
     whiteSpace: 'nowrap',
+    ...theme.partials.text.body2,
+    fontSize: '0.8125rem',
+    '& svg': { height: SIDEBAR_ICON_SIZE, width: SIDEBAR_ICON_SIZE },
     ...sidebarItemLayout(theme, $isExpanded),
-    borderRadius: theme.borderRadiuses.medium,
+    borderRadius: theme.borderRadiuses.large,
     overflow: 'hidden',
     color: theme.colors['icon-light'],
     background: $active

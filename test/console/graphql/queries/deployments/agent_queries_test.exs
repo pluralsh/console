@@ -65,7 +65,7 @@ defmodule Console.GraphQL.Queries.Deployments.AgentQueriesTest do
       wb = insert(:workbench, read_bindings: [%{user_id: reader.id}])
       instance = insert(:devbox_instance, workbench: wb)
       thread = insert(:devbox_instance_session, instance: instance)
-      run = insert(:agent_run, shared: true, runner_type: :devbox, devbox_instance_id: instance.id, devbox_instance_session_id: thread.id)
+      run = insert_devbox_run( shared: true, runner_type: :devbox, devbox_instance_id: instance.id, devbox_instance_session_id: thread.id)
       query = """
         query Shared($id: ID!) {
           sharedAgentRun(id: $id) { id runnerType devboxInstanceId devboxInstanceSessionId devboxWorkbenchId }
@@ -92,7 +92,7 @@ defmodule Console.GraphQL.Queries.Deployments.AgentQueriesTest do
       wb = insert(:workbench, read_bindings: [%{user_id: reader.id}])
       instance = insert(:devbox_instance, workbench: wb)
       thread = insert(:devbox_instance_session, instance: instance)
-      run = insert(:agent_run, shared: true, runner_type: :devbox, devbox_instance_id: instance.id, devbox_instance_session_id: thread.id)
+      run = insert_devbox_run( shared: true, runner_type: :devbox, devbox_instance_id: instance.id, devbox_instance_session_id: thread.id)
       pr = insert(:pull_request, source: :mcp, agent_run: run, workbench: wb, devbox: instance.devbox,
                   devbox_instance: instance, devbox_instance_session: thread, metadata: %{"position" => 1})
       query = """
@@ -119,7 +119,7 @@ defmodule Console.GraphQL.Queries.Deployments.AgentQueriesTest do
       })
       instance = insert(:devbox_instance, workbench: wb)
       thread = insert(:devbox_instance_session, instance: instance)
-      run = insert(:agent_run, runner_type: :devbox, devbox_instance_id: instance.id, devbox_instance_session_id: thread.id)
+      run = insert_devbox_run( runner_type: :devbox, devbox_instance_id: instance.id, devbox_instance_session_id: thread.id)
       report = %{instance_id: instance.id, sessions: [
         %{thread_id: thread.id, revision: 1, usage: %{total_tokens: 80, input_tokens: 60, cost: %{amount: 0.02}}}
       ]}
@@ -314,7 +314,7 @@ defmodule Console.GraphQL.Queries.Deployments.AgentQueriesTest do
       assert found["workbenchJob"]["id"] == job.id
       assert found["workbenchJob"]["workbench"]["id"] == workbench.id
       assert found["workbenchJob"]["workbench"]["name"] == "infra-debugger"
-      assert found["workbenchMcpUrl"] == Console.Deployments.Services.api_url("mcp/workbench/#{workbench.id}")
+      assert found["workbenchMcpUrl"] == Console.Deployments.Services.api_url("mcp/workbench/agent-runs/#{run.id}")
     end
 
     test "it returns null workbenchJob when the run is not linked to a workbench activity" do

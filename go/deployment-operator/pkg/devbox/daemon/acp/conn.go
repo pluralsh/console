@@ -85,11 +85,26 @@ func NewConn(w io.Writer, r io.Reader, h Handler, log *slog.Logger) *Conn {
 		}
 		return h.HandleRequest(ctx, method, params)
 	}
-	c := acpsdk.NewConnection(handler, w, &orderedReader{r: r, o: order})
+	// The SDK starts reading as NewConnection returns, and a peer that exits at once makes it log its shutdown
+	// while SetLogger writes the logger: nothing is read until it's set.
+	ready := make(chan struct{})
+	c := acpsdk.NewConnection(handler, w, &gatedReader{r: &orderedReader{r: r, o: order}, ready: ready})
 	if log != nil {
 		c.SetLogger(log)
 	}
+	close(ready)
 	return &Conn{c: c, order: order}
+}
+
+// gatedReader holds every read until ready is closed.
+type gatedReader struct {
+	r     io.Reader
+	ready chan struct{}
+}
+
+func (g *gatedReader) Read(p []byte) (int, error) {
+	<-g.ready
+	return g.r.Read(p)
 }
 
 // Call sends a request and returns the raw result.

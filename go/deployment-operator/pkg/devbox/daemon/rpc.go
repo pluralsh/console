@@ -240,7 +240,7 @@ func (d *Daemon) probe(ctx context.Context, specs []*devboxv1.AgentProbeSpec, ep
 	defer os.RemoveAll(scratch)
 	return agents.Probe(ctx, agents.ProbeOptions{Launcher: d.harness, Supervisor: d.sup, Log: d.log.With("component", "probe"),
 		Present:        func(t devboxv1.AgentType) bool { _, ok := d.harness.Present(t); return ok },
-		AdapterVersion: d.harness.AdapterVersion, ScratchDir: scratch, Endpoints: ep}, specs)
+		AdapterVersion: d.harness.AdapterVersion, ScratchDir: scratch, Endpoints: ep, MissingReason: d.image.RuntimeUnavailable}, specs)
 }
 
 func (d *Daemon) PrepareSuspend(ctx context.Context, req *devboxv1.PrepareSuspendRequest) (*devboxv1.PrepareSuspendResponse, error) {
@@ -250,6 +250,10 @@ func (d *Daemon) PrepareSuspend(ctx context.Context, req *devboxv1.PrepareSuspen
 	}
 	resp := &devboxv1.PrepareSuspendResponse{}
 	if req.GetReason() == devboxv1.SuspendReason_SUSPEND_REASON_SNAPSHOT {
+		switch d.agents.Launch(devboxv1.AgentType_AGENT_TYPE_AGY).GetBilling() {
+		case devboxv1.BillingMode_BILLING_MODE_SUBSCRIPTION, devboxv1.BillingMode_BILLING_MODE_API_KEY:
+			return nil, status.Error(codes.FailedPrecondition, "personal Antigravity instances cannot be snapshotted")
+		}
 		if req.GetSharedSnapshot() {
 			resp.StoppedAgents = d.agents.StopAgents(isCodexSubscription)
 		}
@@ -417,6 +421,9 @@ func (d *Daemon) ListCommands(_ context.Context, req *devboxv1.ListCommandsReque
 
 func (d *Daemon) SetAgentBilling(ctx context.Context, req *devboxv1.SetAgentBillingRequest) (*devboxv1.SetAgentBillingResponse, error) {
 	launch := req.GetAgent()
+	if launch.GetAgent() == devboxv1.AgentType_AGENT_TYPE_AGY {
+		return nil, status.Error(codes.FailedPrecondition, "choose Antigravity billing when creating the instance")
+	}
 	if launch.GetAgent() == devboxv1.AgentType_AGENT_TYPE_UNSPECIFIED {
 		return nil, status.Error(codes.InvalidArgument, "agent is required")
 	}

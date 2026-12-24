@@ -2,7 +2,8 @@ import { StarIcon, Tooltip } from '@pluralsh/design-system'
 import { MouseEvent } from 'react'
 import styled, { useTheme } from 'styled-components'
 
-const STAR_SIZE = 14
+// the small icon size, as row and card actions use
+const STAR_SIZE = 12
 
 function FavoriteStarGlyph({
   size = STAR_SIZE,

@@ -18,6 +18,13 @@ import { Link } from 'react-router-dom'
 import { getWorkbenchMcpApprovalAbsPath } from 'routes/workbenchesRoutesConsts'
 import type { DevboxRespond } from './DevboxInteractionCard'
 
+// an approval's outcome that console had to deliver to the thread as a prompt, because the call that asked for it
+// was gone by then (Approvals.outcome_prompt_id): the approval's card already shows it, so it's left out of the
+// thread's history and queue
+export const MCP_OUTCOME_PROMPT_PREFIX = 'mcp-approval:'
+export const isMcpOutcomePrompt = (promptId: Nullable<string>) =>
+  !!promptId?.startsWith(MCP_OUTCOME_PROMPT_PREFIX)
+
 // a workbench MCP edit tool call's approval: console's own interaction, raised on the thread by the workbench MCP
 // server rather than by the box
 export const mcpApprovalId = (interaction: DevboxInteractionFragment) =>
@@ -30,11 +37,14 @@ export const mcpApprovalId = (interaction: DevboxInteractionFragment) =>
 // outcome here
 export function DevboxMcpApproval({
   approvalId,
+  title,
   answerable,
   onRespond,
   loading,
 }: {
   approvalId: string
+  // the card's own title, eg "Approve exec_k8s_pod": the approval shows the one header, with its status
+  title: string
   answerable: boolean
   onRespond: DevboxRespond
   loading: boolean
@@ -55,17 +65,17 @@ export function DevboxMcpApproval({
       direction="column"
       gap="small"
     >
+      <Flex
+        justify="space-between"
+        align="center"
+        gap="small"
+      >
+        <Body2BoldP>{pending ? title : (approval?.tool ?? title)}</Body2BoldP>
+        {approval && !pending && <McpApprovalStatusChip approval={approval} />}
+      </Flex>
       {error && !approval && <GqlError error={error} />}
       {approval && (
         <>
-          <Flex
-            justify="space-between"
-            align="center"
-            gap="small"
-          >
-            <Body2BoldP>{approval.tool}</Body2BoldP>
-            {!pending && <McpApprovalStatusChip approval={approval} />}
-          </Flex>
           {approval.explanation && (
             <CaptionP $color="text-light">{approval.explanation}</CaptionP>
           )}

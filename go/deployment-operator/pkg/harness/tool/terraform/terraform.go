@@ -1,10 +1,13 @@
 package terraform
 
 import (
-	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"path"
+	"strings"
 
 	tfjson "github.com/hashicorp/terraform-json"
 	console "github.com/pluralsh/console/go/client"
@@ -13,7 +16,6 @@ import (
 	"k8s.io/klog/v2"
 
 	"github.com/pluralsh/console/go/deployment-operator/internal/helpers"
-	"github.com/pluralsh/console/go/deployment-operator/pkg/harness/exec"
 	securityv1 "github.com/pluralsh/console/go/deployment-operator/pkg/harness/security/v1"
 	tfapi "github.com/pluralsh/console/go/deployment-operator/pkg/harness/tool/terraform/api"
 	v1 "github.com/pluralsh/console/go/deployment-operator/pkg/harness/tool/v1"
@@ -119,20 +121,40 @@ func (in *Terraform) ConfigureStateBackend(actor, deployToken string, urls *cons
 	return nil
 }
 
+// Inspect the saved plan and state with the same engine that wrote them.
+func (in *Terraform) show(args ...string) ([]byte, error) {
+	engine := "terraform"
+	if in.tofu {
+		engine = "tofu"
+	}
+	show := exec.Command(engine, append([]string{"show"}, args...)...)
+	show.Dir = in.dir
+	show.Env = append(os.Environ(), in.env...)
+	command := strings.Join(show.Args, " ")
+	klog.V(log.LogLevelExtended).InfoS("executing", "command", command)
+
+	// Plan and state JSON can contain secrets. Only stderr belongs in errors.
+	output, err := show.Output()
+	if err == nil {
+		return output, nil
+	}
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+		if diagnostic := strings.TrimSpace(string(exitErr.Stderr)); diagnostic != "" {
+			err = fmt.Errorf("%s: %w", diagnostic, err)
+		}
+	}
+	return nil, fmt.Errorf("failed executing %s: %w", command, err)
+}
+
 func (in *Terraform) state() (*tfjson.State, error) {
 	if in.stateCache != nil {
 		return in.stateCache, nil
 	}
 
 	state := new(tfjson.State)
-	output, err := exec.NewExecutable(
-		"terraform",
-		exec.WithArgs([]string{"show", "-json"}),
-		exec.WithDir(in.dir),
-		exec.WithEnv(in.env),
-	).RunWithOutput(context.Background())
+	output, err := in.show("-json")
 	if err != nil {
-		return state, fmt.Errorf("failed executing terraform show -json: %s: %w", string(output), err)
+		return nil, err
 	}
 
 	err = state.UnmarshalJSON(output)
@@ -176,14 +198,9 @@ func (in *Terraform) plan() (string, error) {
 		return *in.planTextCache, nil
 	}
 
-	output, err := exec.NewExecutable(
-		"terraform",
-		exec.WithArgs([]string{"show", in.planFileName}),
-		exec.WithDir(in.dir),
-		exec.WithEnv(in.env),
-	).RunWithOutput(context.Background())
+	output, err := in.show(in.planFileName)
 	if err != nil {
-		return "", fmt.Errorf("failed executing terraform show: %s: %w", string(output), err)
+		return "", err
 	}
 
 	planText := string(output)
@@ -220,18 +237,13 @@ func (in *Terraform) planJSONRaw() (string, error) {
 		return *in.planJSONRawCache, nil
 	}
 
-	output, err := exec.NewExecutable(
-		"terraform",
-		exec.WithArgs([]string{"show", "-json", in.planFileName}),
-		exec.WithDir(in.dir),
-		exec.WithEnv(in.env),
-	).RunWithOutput(context.Background())
+	output, err := in.show("-json", in.planFileName)
 	if err != nil {
-		return "", fmt.Errorf("failed executing terraform show -json: %s: %w", string(output), err)
+		return "", err
 	}
 
 	if !json.Valid(output) {
-		return "", fmt.Errorf("terraform show -json returned invalid JSON")
+		return "", fmt.Errorf("show -json returned invalid JSON")
 	}
 
 	raw := string(output)
@@ -330,6 +342,7 @@ func (in *Terraform) init() v1.Tool {
 func New(config v1.Config) v1.Tool {
 	return (&Terraform{
 		DefaultTool: v1.DefaultTool{Scanner: config.Scanner},
+		tofu:        config.Run.Tofu,
 		workDir:     config.WorkDir,
 		dir:         config.ExecDir,
 		variables:   config.Variables,

@@ -163,7 +163,7 @@ type AgentBindingAttributes struct {
 	GroupName *string `json:"groupName,omitempty"`
 }
 
-// A linked coding agent subscription.  The secret is write-only and never returned.
+// A linked coding agent subscription or API key. The secret is write-only.
 type AgentCredential struct {
 	ID              string                  `json:"id"`
 	Provider        AgentCredentialProvider `json:"provider"`
@@ -185,10 +185,10 @@ type AgentCredential struct {
 
 type AgentCredentialAttributes struct {
 	Kind AgentCredentialKind `json:"kind"`
-	// the setup-token, auth.json contents or access token, write-only
+	// the setup token, auth.json contents, access token or Gemini API key, write-only
 	Secret string  `json:"secret"`
 	Label  *string `json:"label,omitempty"`
-	// when the access token expires, for expiry warnings
+	// when to warn about expiration and stop delivering a Gemini API key
 	ExpiresAt *string `json:"expiresAt,omitempty"`
 	// bill new instances' agents of this provider to it by default
 	DefaultBilling *bool `json:"defaultBilling,omitempty"`
@@ -1106,8 +1106,10 @@ type Alert struct {
 	WorkbenchJob *WorkbenchJob `json:"workbenchJob,omitempty"`
 	// Time series metrics and threshold used when this alert was evaluated
 	Timeseries *AlertTimeseries `json:"timeseries,omitempty"`
-	InsertedAt *string          `json:"insertedAt,omitempty"`
-	UpdatedAt  *string          `json:"updatedAt,omitempty"`
+	// The parents of this alert the current user can read, for linking to a page they can open. Runs a permission check per parent, so avoid it in lists
+	ReadableParents []*AlertParent `json:"readableParents,omitempty"`
+	InsertedAt      *string        `json:"insertedAt,omitempty"`
+	UpdatedAt       *string        `json:"updatedAt,omitempty"`
 }
 
 type AlertConnection struct {
@@ -3941,11 +3943,21 @@ type DeprecatedCustomResourceEdge struct {
 }
 
 type Devbox struct {
-	ID                  string             `json:"id"`
-	Name                string             `json:"name"`
-	Image               *string            `json:"image,omitempty"`
-	ResolvedImage       *string            `json:"resolvedImage,omitempty"`
-	TemplateRevision    *string            `json:"templateRevision,omitempty"`
+	ID               string  `json:"id"`
+	Name             string  `json:"name"`
+	Image            *string `json:"image,omitempty"`
+	ResolvedImage    *string `json:"resolvedImage,omitempty"`
+	TemplateRevision *string `json:"templateRevision,omitempty"`
+	// the number of the template revision new instances start from
+	Revision *int64 `json:"revision,omitempty"`
+	// the runtime sidecar image, pinned by digest, that delivers devbox-daemon
+	RuntimeImage *string `json:"runtimeImage,omitempty"`
+	// the devbox-daemon version new and updated instances run
+	DaemonVersion *string `json:"daemonVersion,omitempty"`
+	// on_resume moves an outdated instance to the current revision when it is next resumed, on_idle also once it's idle; the devbox-gateway applies it
+	UpdateMode *DevboxUpdateMode `json:"updateMode,omitempty"`
+	// seconds after a revision becomes current that the gateway restarts instances still behind it, even in use; unset never forces
+	UpdateForceAfter    *int64             `json:"updateForceAfter,omitempty"`
 	Status              *DevboxStatus      `json:"status,omitempty"`
 	Resources           map[string]any     `json:"resources,omitempty"`
 	AllowedRepositories []*string          `json:"allowedRepositories,omitempty"`
@@ -3967,8 +3979,10 @@ type Devbox struct {
 	CreateBindings []*PolicyBinding `json:"createBindings,omitempty"`
 	// the box's workload identity issuer and how to trust it from cloud accounts
 	WorkloadIdentity *DevboxWorkloadIdentity `json:"workloadIdentity,omitempty"`
-	InsertedAt       *string                 `json:"insertedAt,omitempty"`
-	UpdatedAt        *string                 `json:"updatedAt,omitempty"`
+	// how many live instances are behind the box's current template revision
+	OutdatedInstances *int64  `json:"outdatedInstances,omitempty"`
+	InsertedAt        *string `json:"insertedAt,omitempty"`
+	UpdatedAt         *string `json:"updatedAt,omitempty"`
 }
 
 type DevboxAgent struct {
@@ -4040,7 +4054,7 @@ type DevboxAgentConnection struct {
 	AdapterName     *string          `json:"adapterName,omitempty"`
 	AdapterVersion  *string          `json:"adapterVersion,omitempty"`
 	Capabilities    map[string]any   `json:"capabilities,omitempty"`
-	// proxy or subscription
+	// proxy, subscription or api_key
 	Billing *string `json:"billing,omitempty"`
 }
 
@@ -4059,7 +4073,17 @@ type DevboxAttributes struct {
 	// the image pinned by digest
 	ResolvedImage *string `json:"resolvedImage,omitempty"`
 	// the golden template revision instances boot from
-	TemplateRevision *string       `json:"templateRevision,omitempty"`
+	TemplateRevision *string `json:"templateRevision,omitempty"`
+	// the number of the template revision, which instances report as theirs
+	Revision *int64 `json:"revision,omitempty"`
+	// the runtime sidecar image, pinned by digest, that delivers devbox-daemon
+	RuntimeImage *string `json:"runtimeImage,omitempty"`
+	// the devbox-daemon version of the runtime image
+	DaemonVersion *string `json:"daemonVersion,omitempty"`
+	// how instances move to a new template revision
+	UpdateMode *DevboxUpdateMode `json:"updateMode,omitempty"`
+	// seconds after a revision becomes current that instances still behind it are restarted, even in use
+	UpdateForceAfter *int64        `json:"updateForceAfter,omitempty"`
 	Status           *DevboxStatus `json:"status,omitempty"`
 	// the resources for each instance
 	Resources *string `json:"resources,omitempty"`
@@ -4335,6 +4359,9 @@ type DevboxHeartbeatAttributes struct {
 	Status           *DevboxStatus                `json:"status,omitempty"`
 	ResolvedImage    *string                      `json:"resolvedImage,omitempty"`
 	TemplateRevision *string                      `json:"templateRevision,omitempty"`
+	Revision         *int64                       `json:"revision,omitempty"`
+	RuntimeImage     *string                      `json:"runtimeImage,omitempty"`
+	DaemonVersion    *string                      `json:"daemonVersion,omitempty"`
 	Conditions       []*DevboxConditionAttributes `json:"conditions,omitempty"`
 }
 
@@ -4432,10 +4459,29 @@ type DevboxInstance struct {
 	StatusReason      *string              `json:"statusReason,omitempty"`
 	TemplateRevision  *string              `json:"templateRevision,omitempty"`
 	ImageDigest       *string              `json:"imageDigest,omitempty"`
+	// the devbox-daemon version the instance runs
+	DaemonVersion *string `json:"daemonVersion,omitempty"`
+	// whether the box has a newer template revision (a new image or daemon) than the instance runs
+	Outdated *bool `json:"outdated,omitempty"`
+	// the outcome of the last update to another template revision
+	RebaseState *DevboxRebaseState `json:"rebaseState,omitempty"`
+	// why the last update failed; the instance was returned to the revision it had
+	RebaseError *string `json:"rebaseError,omitempty"`
+	// the revision the last update was to
+	RebaseRevision *string `json:"rebaseRevision,omitempty"`
+	LastRebasedAt  *string `json:"lastRebasedAt,omitempty"`
+	// when the runner's forced update (forceAfter) will restart this instance; its processes and anything outside the home directory are lost
+	UpdateDeadlineAt *string `json:"updateDeadlineAt,omitempty"`
 	// filesystem if the box's template changed since the snapshot, so the instance cold-boots
 	RestoreFidelity *DevboxSnapshotFidelity `json:"restoreFidelity,omitempty"`
 	// requires_action if any thread needs you
-	ForegroundState  *DevboxForegroundState   `json:"foregroundState,omitempty"`
+	ForegroundState *DevboxForegroundState `json:"foregroundState,omitempty"`
+	// whether a thread is waiting on a person: a permission request or question, or a workbench MCP approval
+	NeedsReview *bool `json:"needsReview,omitempty"`
+	// whether the owner lets a console sign-in made inside the box reach console as themselves
+	ConsoleSignIn *bool `json:"consoleSignIn,omitempty"`
+	// the agent run (e.g. a workbench job's) that started this instance, if one did
+	AgentRunID       *string                  `json:"agentRunId,omitempty"`
 	RunningThreads   *int64                   `json:"runningThreads,omitempty"`
 	WaitingThreads   *int64                   `json:"waitingThreads,omitempty"`
 	KeepAwakeUntil   *string                  `json:"keepAwakeUntil,omitempty"`
@@ -4460,12 +4506,14 @@ type DevboxInstance struct {
 	Leases       []*DevboxLease        `json:"leases,omitempty"`
 	AgentBilling []*DevboxAgentBilling `json:"agentBilling,omitempty"`
 	// the workbench MCP's integration tools, by the name agents call them
-	McpTools    []*DevboxMcpTool `json:"mcpTools,omitempty"`
-	Workbench   *Workbench       `json:"workbench,omitempty"`
-	Devbox      *Devbox          `json:"devbox,omitempty"`
-	Snapshot    *DevboxSnapshot  `json:"snapshot,omitempty"`
-	User        *User            `json:"user,omitempty"`
-	KeepAwakeBy *User            `json:"keepAwakeBy,omitempty"`
+	McpTools  []*DevboxMcpTool `json:"mcpTools,omitempty"`
+	Workbench *Workbench       `json:"workbench,omitempty"`
+	// pull requests the instance's agents opened
+	PullRequests []*PullRequest  `json:"pullRequests,omitempty"`
+	Devbox       *Devbox         `json:"devbox,omitempty"`
+	Snapshot     *DevboxSnapshot `json:"snapshot,omitempty"`
+	User         *User           `json:"user,omitempty"`
+	KeepAwakeBy  *User           `json:"keepAwakeBy,omitempty"`
 	// the instance's threads and their subagents (kind SUBAGENT, under their parent)
 	Threads      []*DevboxThread      `json:"threads,omitempty"`
 	Interactions []*DevboxInteraction `json:"interactions,omitempty"`
@@ -5520,6 +5568,8 @@ type Group struct {
 	Description *string `json:"description,omitempty"`
 	// automatically adds all users in the system to this group
 	Global *bool `json:"global,omitempty"`
+	// a temporary credential's group (named plrl:jit:*), which never has members and is only carried by that credential's jwt
+	Jit *bool `json:"jit,omitempty"`
 	// number of users in this group
 	MemberCount *int64  `json:"memberCount,omitempty"`
 	InsertedAt  *string `json:"insertedAt,omitempty"`
@@ -11617,6 +11667,12 @@ type StatusCondition struct {
 	Type    string `json:"type"`
 }
 
+// proof of a recent re-login, sent in the x-plural-sudo header to perform sensitive actions
+type SudoToken struct {
+	Token     string `json:"token"`
+	ExpiresAt string `json:"expiresAt"`
+}
+
 // Advanced configuration of how to sync resources
 type SyncConfig struct {
 	// whether the agent should auto-create the namespace for this service
@@ -11713,6 +11769,142 @@ type TemplateContext struct {
 // Additional context used to template service metadata during global service reconciliation
 type TemplateContextAttributes struct {
 	Raw *string `json:"raw,omitempty"`
+}
+
+type TemporaryCredential struct {
+	ID                     string  `json:"id"`
+	Name                   string  `json:"name"`
+	Description            *string `json:"description,omitempty"`
+	GroupName              string  `json:"groupName"`
+	Duration               string  `json:"duration"`
+	ApprovalsRequired      int64   `json:"approvalsRequired"`
+	AllowAdminSelfApproval *bool   `json:"allowAdminSelfApproval,omitempty"`
+	// only clusters with all of these tags can use this credential
+	Tags map[string]any `json:"tags,omitempty"`
+	// only clusters in this project can use this credential
+	ProjectID *string `json:"projectId,omitempty"`
+	// only clusters in this project can use this credential, shown if you can read the project
+	Project *Project `json:"project,omitempty"`
+	// only these clusters, within the project and tags if set, can use this credential
+	Clusters        []*TemporaryCredentialCluster `json:"clusters,omitempty"`
+	RequestBindings []*PolicyBinding              `json:"requestBindings,omitempty"`
+	ApproveBindings []*PolicyBinding              `json:"approveBindings,omitempty"`
+	// whether you can request this credential
+	CanRequest *bool `json:"canRequest,omitempty"`
+	// whether you can approve requests of this credential
+	CanApprove *bool   `json:"canApprove,omitempty"`
+	InsertedAt *string `json:"insertedAt,omitempty"`
+	UpdatedAt  *string `json:"updatedAt,omitempty"`
+}
+
+type TemporaryCredentialApproval struct {
+	ID         string                      `json:"id"`
+	Decision   TemporaryCredentialDecision `json:"decision"`
+	User       *User                       `json:"user,omitempty"`
+	InsertedAt *string                     `json:"insertedAt,omitempty"`
+	UpdatedAt  *string                     `json:"updatedAt,omitempty"`
+}
+
+// A just in time kubernetes credential users can request, see TemporaryCredential in the docs
+type TemporaryCredentialAttributes struct {
+	Name        string  `json:"name"`
+	Description *string `json:"description,omitempty"`
+	// the group the credential's jwt carries, must be named plrl:jit:{name}
+	GroupName string `json:"groupName"`
+	// how long a fetched credential lasts, eg 30m, at most the console's CONSOLE_JIT_MAX_DURATION (1h by default)
+	Duration string `json:"duration"`
+	// how many distinct approvers must approve a request, 1 by default
+	ApprovalsRequired *int64 `json:"approvalsRequired,omitempty"`
+	// whether an admin may approve their own request, false by default
+	AllowAdminSelfApproval *bool `json:"allowAdminSelfApproval,omitempty"`
+	// only clusters in this project can use this credential
+	ProjectID *string `json:"projectId,omitempty"`
+	// only clusters with all of these tags (a map of name to value) can use this credential
+	Tags *string `json:"tags,omitempty"`
+	// only these clusters, within the project and tags if set, can use this credential.  At least one of project, tags or clusters is required
+	Clusters []*TemporaryCredentialClusterAttributes `json:"clusters,omitempty"`
+	// users and groups who can request this credential
+	RequestBindings []*PolicyBindingAttributes `json:"requestBindings,omitempty"`
+	// users and groups who can approve requests of this credential
+	ApproveBindings []*PolicyBindingAttributes `json:"approveBindings,omitempty"`
+}
+
+type TemporaryCredentialCluster struct {
+	ID string `json:"id"`
+	// the cluster, if you can read it
+	Cluster *Cluster `json:"cluster,omitempty"`
+}
+
+type TemporaryCredentialClusterAttributes struct {
+	ClusterID string `json:"clusterId"`
+}
+
+type TemporaryCredentialConnection struct {
+	PageInfo PageInfo                   `json:"pageInfo"`
+	Edges    []*TemporaryCredentialEdge `json:"edges,omitempty"`
+}
+
+type TemporaryCredentialEdge struct {
+	Node   *TemporaryCredential `json:"node,omitempty"`
+	Cursor *string              `json:"cursor,omitempty"`
+}
+
+type TemporaryCredentialRequest struct {
+	ID string `json:"id"`
+	// the high entropy id of this request's approval link
+	ExternalID        string                           `json:"externalId"`
+	Reason            *string                          `json:"reason,omitempty"`
+	Status            TemporaryCredentialRequestStatus `json:"status"`
+	GroupName         string                           `json:"groupName"`
+	Duration          string                           `json:"duration"`
+	ApprovalsRequired int64                            `json:"approvalsRequired"`
+	// when this request lapses if it isn't approved
+	PendingExpiresAt *string `json:"pendingExpiresAt,omitempty"`
+	ApprovedAt       *string `json:"approvedAt,omitempty"`
+	// when this approval lapses if its credential isn't fetched
+	ApprovalExpiresAt *string `json:"approvalExpiresAt,omitempty"`
+	FulfilledAt       *string `json:"fulfilledAt,omitempty"`
+	// when the fetched credential expires
+	ExpiresAt *string `json:"expiresAt,omitempty"`
+	// whether this request's current step has lapsed
+	Expired    bool                 `json:"expired"`
+	Credential *TemporaryCredential `json:"credential,omitempty"`
+	// the cluster this request also gets a jwt on, if it names one
+	ClusterID *string `json:"clusterId,omitempty"`
+	// the cluster this request is for, if you can read it
+	Cluster   *Cluster                       `json:"cluster,omitempty"`
+	User      *User                          `json:"user,omitempty"`
+	Approvals []*TemporaryCredentialApproval `json:"approvals,omitempty"`
+	// whether you can approve or deny this request now
+	CanRespond *bool   `json:"canRespond,omitempty"`
+	InsertedAt *string `json:"insertedAt,omitempty"`
+	UpdatedAt  *string `json:"updatedAt,omitempty"`
+}
+
+type TemporaryCredentialRequestAttributes struct {
+	CredentialID string `json:"credentialId"`
+	// a cluster you need its jwt on, one the credential applies to, leave empty to only elevate your console permissions
+	ClusterID *string `json:"clusterId,omitempty"`
+	// why you need this credential, shown to approvers
+	Reason *string `json:"reason,omitempty"`
+}
+
+type TemporaryCredentialRequestConnection struct {
+	PageInfo PageInfo                          `json:"pageInfo"`
+	Edges    []*TemporaryCredentialRequestEdge `json:"edges,omitempty"`
+}
+
+type TemporaryCredentialRequestEdge struct {
+	Node   *TemporaryCredentialRequest `json:"node,omitempty"`
+	Cursor *string                     `json:"cursor,omitempty"`
+}
+
+// a temporary credential's jwt, only ever returned once
+type TemporaryCredentialToken struct {
+	// the jwt, use it against KAS as you would your own, for requests naming a cluster
+	Token     *string                    `json:"token,omitempty"`
+	ExpiresAt string                     `json:"expiresAt"`
+	Request   TemporaryCredentialRequest `json:"request"`
 }
 
 type TerminatedState struct {
@@ -13228,6 +13420,8 @@ type WorkbenchJobAttributes struct {
 	Modes *WorkbenchJobModesAttributes `json:"modes,omitempty"`
 	// files to attach to the prompt, which are uploaded to the workbench filesystem
 	Attachments []*graphql.Upload `json:"attachments,omitempty"`
+	// the id of a live temporary credential request of yours to run this job under, with its group's console access (and kubernetes access on its cluster) until it ends
+	ElevationID *string `json:"elevationId,omitempty"`
 }
 
 type WorkbenchJobBudget struct {
@@ -14710,17 +14904,19 @@ const (
 	AgentCredentialKindClaudeOauthToken AgentCredentialKind = "CLAUDE_OAUTH_TOKEN"
 	AgentCredentialKindCodexChatgptAuth AgentCredentialKind = "CODEX_CHATGPT_AUTH"
 	AgentCredentialKindCodexAccessToken AgentCredentialKind = "CODEX_ACCESS_TOKEN"
+	AgentCredentialKindGeminiAPIKey     AgentCredentialKind = "GEMINI_API_KEY"
 )
 
 var AllAgentCredentialKind = []AgentCredentialKind{
 	AgentCredentialKindClaudeOauthToken,
 	AgentCredentialKindCodexChatgptAuth,
 	AgentCredentialKindCodexAccessToken,
+	AgentCredentialKindGeminiAPIKey,
 }
 
 func (e AgentCredentialKind) IsValid() bool {
 	switch e {
-	case AgentCredentialKindClaudeOauthToken, AgentCredentialKindCodexChatgptAuth, AgentCredentialKindCodexAccessToken:
+	case AgentCredentialKindClaudeOauthToken, AgentCredentialKindCodexChatgptAuth, AgentCredentialKindCodexAccessToken, AgentCredentialKindGeminiAPIKey:
 		return true
 	}
 	return false
@@ -14766,16 +14962,18 @@ type AgentCredentialProvider string
 const (
 	AgentCredentialProviderClaude AgentCredentialProvider = "CLAUDE"
 	AgentCredentialProviderCodex  AgentCredentialProvider = "CODEX"
+	AgentCredentialProviderAgy    AgentCredentialProvider = "AGY"
 )
 
 var AllAgentCredentialProvider = []AgentCredentialProvider{
 	AgentCredentialProviderClaude,
 	AgentCredentialProviderCodex,
+	AgentCredentialProviderAgy,
 }
 
 func (e AgentCredentialProvider) IsValid() bool {
 	switch e {
-	case AgentCredentialProviderClaude, AgentCredentialProviderCodex:
+	case AgentCredentialProviderClaude, AgentCredentialProviderCodex, AgentCredentialProviderAgy:
 		return true
 	}
 	return false
@@ -15607,6 +15805,73 @@ func (e *AiRole) UnmarshalJSON(b []byte) error {
 }
 
 func (e AiRole) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// A kind of resource an alert can be attached to
+type AlertParent string
+
+const (
+	// the alert's service deployment
+	AlertParentService AlertParent = "SERVICE"
+	// the alert's cluster
+	AlertParentCluster AlertParent = "CLUSTER"
+	// the alert's project
+	AlertParentProject AlertParent = "PROJECT"
+	// the alert's flow
+	AlertParentFlow AlertParent = "FLOW"
+	// the alert's workbench
+	AlertParentWorkbench AlertParent = "WORKBENCH"
+)
+
+var AllAlertParent = []AlertParent{
+	AlertParentService,
+	AlertParentCluster,
+	AlertParentProject,
+	AlertParentFlow,
+	AlertParentWorkbench,
+}
+
+func (e AlertParent) IsValid() bool {
+	switch e {
+	case AlertParentService, AlertParentCluster, AlertParentProject, AlertParentFlow, AlertParentWorkbench:
+		return true
+	}
+	return false
+}
+
+func (e AlertParent) String() string {
+	return string(e)
+}
+
+func (e *AlertParent) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = AlertParent(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid AlertParent", str)
+	}
+	return nil
+}
+
+func (e AlertParent) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *AlertParent) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e AlertParent) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
@@ -17309,6 +17574,7 @@ const (
 	DevboxAgentTypeOpencode DevboxAgentType = "OPENCODE"
 	DevboxAgentTypeGemini   DevboxAgentType = "GEMINI"
 	DevboxAgentTypePi       DevboxAgentType = "PI"
+	DevboxAgentTypeAgy      DevboxAgentType = "AGY"
 )
 
 var AllDevboxAgentType = []DevboxAgentType{
@@ -17317,11 +17583,12 @@ var AllDevboxAgentType = []DevboxAgentType{
 	DevboxAgentTypeOpencode,
 	DevboxAgentTypeGemini,
 	DevboxAgentTypePi,
+	DevboxAgentTypeAgy,
 }
 
 func (e DevboxAgentType) IsValid() bool {
 	switch e {
-	case DevboxAgentTypeClaude, DevboxAgentTypeCodex, DevboxAgentTypeOpencode, DevboxAgentTypeGemini, DevboxAgentTypePi:
+	case DevboxAgentTypeClaude, DevboxAgentTypeCodex, DevboxAgentTypeOpencode, DevboxAgentTypeGemini, DevboxAgentTypePi, DevboxAgentTypeAgy:
 		return true
 	}
 	return false
@@ -17424,18 +17691,21 @@ type DevboxBillingMode string
 const (
 	// billed through the Plural AI proxy against the workbench budget
 	DevboxBillingModeProxy DevboxBillingMode = "PROXY"
-	// billed to the instance owner's linked subscription
+	// billed to the instance owner's personal account
 	DevboxBillingModeSubscription DevboxBillingMode = "SUBSCRIPTION"
+	// billed directly to the owner's Gemini API key
+	DevboxBillingModeAPIKey DevboxBillingMode = "API_KEY"
 )
 
 var AllDevboxBillingMode = []DevboxBillingMode{
 	DevboxBillingModeProxy,
 	DevboxBillingModeSubscription,
+	DevboxBillingModeAPIKey,
 }
 
 func (e DevboxBillingMode) IsValid() bool {
 	switch e {
-	case DevboxBillingModeProxy, DevboxBillingModeSubscription:
+	case DevboxBillingModeProxy, DevboxBillingModeSubscription, DevboxBillingModeAPIKey:
 		return true
 	}
 	return false
@@ -18268,6 +18538,63 @@ func (e DevboxQueuedPromptAction) MarshalJSON() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+type DevboxRebaseState string
+
+const (
+	DevboxRebaseStateInProgress DevboxRebaseState = "IN_PROGRESS"
+	DevboxRebaseStateSucceeded  DevboxRebaseState = "SUCCEEDED"
+	DevboxRebaseStateFailed     DevboxRebaseState = "FAILED"
+)
+
+var AllDevboxRebaseState = []DevboxRebaseState{
+	DevboxRebaseStateInProgress,
+	DevboxRebaseStateSucceeded,
+	DevboxRebaseStateFailed,
+}
+
+func (e DevboxRebaseState) IsValid() bool {
+	switch e {
+	case DevboxRebaseStateInProgress, DevboxRebaseStateSucceeded, DevboxRebaseStateFailed:
+		return true
+	}
+	return false
+}
+
+func (e DevboxRebaseState) String() string {
+	return string(e)
+}
+
+func (e *DevboxRebaseState) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = DevboxRebaseState(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid DevboxRebaseState", str)
+	}
+	return nil
+}
+
+func (e DevboxRebaseState) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *DevboxRebaseState) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e DevboxRebaseState) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
 type DevboxSnapshotFidelity string
 
 const (
@@ -18502,17 +18829,19 @@ const (
 	DevboxStreamKindTerminal DevboxStreamKind = "TERMINAL"
 	DevboxStreamKindVnc      DevboxStreamKind = "VNC"
 	DevboxStreamKindPreview  DevboxStreamKind = "PREVIEW"
+	DevboxStreamKindAgyLogin DevboxStreamKind = "AGY_LOGIN"
 )
 
 var AllDevboxStreamKind = []DevboxStreamKind{
 	DevboxStreamKindTerminal,
 	DevboxStreamKindVnc,
 	DevboxStreamKindPreview,
+	DevboxStreamKindAgyLogin,
 }
 
 func (e DevboxStreamKind) IsValid() bool {
 	switch e {
-	case DevboxStreamKindTerminal, DevboxStreamKindVnc, DevboxStreamKindPreview:
+	case DevboxStreamKindTerminal, DevboxStreamKindVnc, DevboxStreamKindPreview, DevboxStreamKindAgyLogin:
 		return true
 	}
 	return false
@@ -18781,6 +19110,63 @@ func (e *DevboxToolCallContentType) UnmarshalJSON(b []byte) error {
 }
 
 func (e DevboxToolCallContentType) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type DevboxUpdateMode string
+
+const (
+	DevboxUpdateModeOnResume DevboxUpdateMode = "ON_RESUME"
+	DevboxUpdateModeManual   DevboxUpdateMode = "MANUAL"
+	DevboxUpdateModeOnIdle   DevboxUpdateMode = "ON_IDLE"
+)
+
+var AllDevboxUpdateMode = []DevboxUpdateMode{
+	DevboxUpdateModeOnResume,
+	DevboxUpdateModeManual,
+	DevboxUpdateModeOnIdle,
+}
+
+func (e DevboxUpdateMode) IsValid() bool {
+	switch e {
+	case DevboxUpdateModeOnResume, DevboxUpdateModeManual, DevboxUpdateModeOnIdle:
+		return true
+	}
+	return false
+}
+
+func (e DevboxUpdateMode) String() string {
+	return string(e)
+}
+
+func (e *DevboxUpdateMode) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = DevboxUpdateMode(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid DevboxUpdateMode", str)
+	}
+	return nil
+}
+
+func (e DevboxUpdateMode) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *DevboxUpdateMode) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e DevboxUpdateMode) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
@@ -23355,6 +23741,122 @@ func (e *TagType) UnmarshalJSON(b []byte) error {
 }
 
 func (e TagType) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type TemporaryCredentialDecision string
+
+const (
+	TemporaryCredentialDecisionApprove TemporaryCredentialDecision = "APPROVE"
+	TemporaryCredentialDecisionDeny    TemporaryCredentialDecision = "DENY"
+)
+
+var AllTemporaryCredentialDecision = []TemporaryCredentialDecision{
+	TemporaryCredentialDecisionApprove,
+	TemporaryCredentialDecisionDeny,
+}
+
+func (e TemporaryCredentialDecision) IsValid() bool {
+	switch e {
+	case TemporaryCredentialDecisionApprove, TemporaryCredentialDecisionDeny:
+		return true
+	}
+	return false
+}
+
+func (e TemporaryCredentialDecision) String() string {
+	return string(e)
+}
+
+func (e *TemporaryCredentialDecision) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = TemporaryCredentialDecision(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid TemporaryCredentialDecision", str)
+	}
+	return nil
+}
+
+func (e TemporaryCredentialDecision) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *TemporaryCredentialDecision) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e TemporaryCredentialDecision) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type TemporaryCredentialRequestStatus string
+
+const (
+	TemporaryCredentialRequestStatusPending   TemporaryCredentialRequestStatus = "PENDING"
+	TemporaryCredentialRequestStatusApproved  TemporaryCredentialRequestStatus = "APPROVED"
+	TemporaryCredentialRequestStatusDenied    TemporaryCredentialRequestStatus = "DENIED"
+	TemporaryCredentialRequestStatusFulfilled TemporaryCredentialRequestStatus = "FULFILLED"
+	TemporaryCredentialRequestStatusCancelled TemporaryCredentialRequestStatus = "CANCELLED"
+)
+
+var AllTemporaryCredentialRequestStatus = []TemporaryCredentialRequestStatus{
+	TemporaryCredentialRequestStatusPending,
+	TemporaryCredentialRequestStatusApproved,
+	TemporaryCredentialRequestStatusDenied,
+	TemporaryCredentialRequestStatusFulfilled,
+	TemporaryCredentialRequestStatusCancelled,
+}
+
+func (e TemporaryCredentialRequestStatus) IsValid() bool {
+	switch e {
+	case TemporaryCredentialRequestStatusPending, TemporaryCredentialRequestStatusApproved, TemporaryCredentialRequestStatusDenied, TemporaryCredentialRequestStatusFulfilled, TemporaryCredentialRequestStatusCancelled:
+		return true
+	}
+	return false
+}
+
+func (e TemporaryCredentialRequestStatus) String() string {
+	return string(e)
+}
+
+func (e *TemporaryCredentialRequestStatus) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = TemporaryCredentialRequestStatus(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid TemporaryCredentialRequestStatus", str)
+	}
+	return nil
+}
+
+func (e TemporaryCredentialRequestStatus) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *TemporaryCredentialRequestStatus) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e TemporaryCredentialRequestStatus) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

@@ -6,7 +6,6 @@ import {
   Button,
   EventScheduleIcon,
   Flex,
-  GearTrainIcon,
   GitForkIcon,
   ListBoxItem,
   ReturnIcon,
@@ -19,9 +18,6 @@ import {
 } from '@pluralsh/design-system'
 import { WorkbenchEmptyState } from 'components/workbenches/common/WorkbenchEmptyState'
 import {
-  Delta,
-  useWorkbenchJobCountsQuery,
-  WorkbenchJobStatus,
   useDeleteWorkbenchMutation,
   useWorkbenchQuery,
   WorkbenchQuery,
@@ -39,8 +35,11 @@ import {
   PageRowSC,
   PageSidecarSC,
 } from 'components/layout/PageLayout'
-import { PageToolbar } from 'components/layout/PageToolbar'
 import { useWorkbenchOptions } from 'components/workbenches/useWorkbenchOptions'
+import {
+  WORKBENCH_OPTION_WIDTH,
+  workbenchOptionItem,
+} from 'components/workbenches/common/WorkbenchOptionItem'
 import { getTabCrumb } from 'utils/getTabCrumb'
 import {
   createContext,
@@ -70,31 +69,18 @@ import {
   getWorkbenchSavedPromptsAbsPath,
   getWorkbenchWebhookTriggersAbsPath,
   WORKBENCH_ADDED_TOOL_QUERY_PARAM,
-  WORKBENCH_JOBS_REL_PATH,
   WORKBENCH_PARAM_ID,
   WORKBENCHES_ABS_PATH,
-  WORKBENCH_DEVBOXES_REL_PATH,
   WORKBENCHES_ALERTS_REL_PATH,
   WORKBENCHES_EDIT_REL_PATH,
-  WORKBENCHES_EVALS_REL_PATH,
-  WORKBENCHES_FILES_REL_PATH,
   WORKBENCHES_ISSUES_REL_PATH,
-  WORKBENCHES_MONITORING_REL_PATH,
 } from 'routes/workbenchesRoutesConsts'
+import { PAGE_TOOLBAR_HEIGHT, ToolbarTabs } from 'components/layout/PageToolbar'
 import styled, { useTheme } from 'styled-components'
 import { WorkbenchPanelSlot } from './WorkbenchPanelSlot'
-import {
-  WORKBENCH_SIDEBAR_WIDTH,
-  WorkbenchSidePanel,
-} from './WorkbenchSidePanel'
 import { WorkbenchForkModal } from './WorkbenchForkModal'
 import { WorkbenchToolsEditModal } from './WorkbenchToolsEditModal'
-import {
-  useWorkbenchJobDeltaListener,
-  useWorkbenchJobsDelta,
-} from './useWorkbenchJobsDelta'
-import { WORKBENCH_JOB_FALLBACK_POLL_INTERVAL } from './job/usePollWhileRunning'
-import { isJobRunning } from './job/WorkbenchJobActivity'
+import { useWorkbenchJobsDelta } from './useWorkbenchJobsDelta'
 
 export const getWorkbenchBreadcrumbs = (
   workbench: Nullable<WorkbenchTinyFragment>
@@ -125,17 +111,12 @@ function WorkbenchCrumbSelect({
       label={workbench.name}
       selectedKey={workbench.id}
       onSelectionChange={(id) => navigate(getWorkbenchAbsPath(id))}
+      width={WORKBENCH_OPTION_WIDTH}
     >
       {(workbenches.some(({ id }) => id === workbench.id)
         ? workbenches
         : [workbench, ...workbenches]
-      ).map(({ id, name }) => (
-        <ListBoxItem
-          key={id}
-          label={name}
-          textValue={name}
-        />
-      ))}
+      ).map(workbenchOptionItem)}
     </CrumbSelect>
   )
 }
@@ -161,10 +142,8 @@ export enum WorkbenchMoreMenuKey {
   Delete = 'delete',
 }
 
-// `tools`: tools, webhooks, chatbots and crons, only relevant when launching.
 // Custom sidebars declare their width, as CSS can only transition explicit ones
 export type WorkbenchSidebar =
-  | { kind: 'tools' }
   | { kind: 'none' }
   | {
       kind: 'custom'
@@ -175,7 +154,6 @@ export type WorkbenchSidebar =
 
 export type WorkbenchPageLayoutProps = {
   sidebar?: WorkbenchSidebar
-  showEditWorkbenchButton?: boolean
   headerActions?: ReactNode
   contentBackground?: SemanticColorKey
   // docked to the right of the content, e.g. display options
@@ -187,7 +165,7 @@ type WorkbenchTabsLayout = {
   sidebarWidth: number
   sidebarResizing: boolean
   sidecarWidth: number
-  showEditWorkbenchButton: boolean
+  hasHeaderActions: boolean
   contentBackground?: SemanticColorKey
 }
 
@@ -195,7 +173,7 @@ const EMPTY_TABS_LAYOUT: WorkbenchTabsLayout = {
   sidebarWidth: 0,
   sidebarResizing: false,
   sidecarWidth: 0,
-  showEditWorkbenchButton: true,
+  hasHeaderActions: false,
 }
 
 type WorkbenchTabsContextValue = {
@@ -212,20 +190,17 @@ const WorkbenchTabsContext =
 // actions are portaled into WorkbenchTabs, which outlives tab switches
 export function WorkbenchPageLayout({
   sidebar = { kind: 'none' },
-  showEditWorkbenchButton = true,
   headerActions,
   contentBackground,
   sidecar,
   children,
 }: WorkbenchPageLayoutProps) {
   const tabs = useContext(WorkbenchTabsContext)
-  const { workbenchId, openToolsEdit } =
-    useOutletContext<WorkbenchOutletContext>()
   const {
     node: sidebarNode,
     width: sidebarWidth,
     resizing: sidebarResizing,
-  } = renderWorkbenchSidebar(sidebar, workbenchId, openToolsEdit)
+  } = renderWorkbenchSidebar(sidebar)
   const sidecarWidth = sidecar ? PAGE_SIDECAR_WIDTH : 0
   const setLayout = tabs?.setLayout
 
@@ -236,7 +211,7 @@ export function WorkbenchPageLayout({
       sidebarWidth,
       sidebarResizing,
       sidecarWidth,
-      showEditWorkbenchButton,
+      hasHeaderActions: !!headerActions,
       contentBackground,
     })
     return () => setLayout?.(EMPTY_TABS_LAYOUT)
@@ -245,7 +220,7 @@ export function WorkbenchPageLayout({
     sidebarWidth,
     sidebarResizing,
     sidecarWidth,
-    showEditWorkbenchButton,
+    headerActions,
     contentBackground,
   ])
 
@@ -269,10 +244,8 @@ export function WorkbenchPageLayout({
 // mounted (and transition) as tabs switch
 export function WorkbenchTabs() {
   const theme = useTheme()
-  const navigate = useNavigate()
   const outletContext = useOutletContext<WorkbenchOutletContext>()
-  const { workbenchId, workbench, openToolsEdit, openDelete, openFork } =
-    outletContext
+  const { workbench } = outletContext
   const [layout, setLayout] = useState(EMPTY_TABS_LAYOUT)
   const [sidebarEl, setSidebarEl] = useState<HTMLDivElement | null>(null)
   const [sidecarEl, setSidecarEl] = useState<HTMLDivElement | null>(null)
@@ -283,7 +256,7 @@ export function WorkbenchTabs() {
     () => ({ sidebarEl, sidecarEl, headerActionsEl, setLayout }),
     [sidebarEl, sidecarEl, headerActionsEl]
   )
-  const { showEditWorkbenchButton, contentBackground } = layout
+  const { hasHeaderActions, contentBackground } = layout
 
   const { tab = '' } =
     useMatch(`${WORKBENCHES_ABS_PATH}/:${WORKBENCH_PARAM_ID}/:tab?/*`)
@@ -305,61 +278,64 @@ export function WorkbenchTabs() {
     )
   )
 
-  const workbenchBasePath = getWorkbenchAbsPath(workbenchId)
-  const jobsTabPath = `${workbenchBasePath}/${WORKBENCH_JOBS_REL_PATH}`
-  const hasInProgressJobs = useWorkbenchHasInProgressJobs(workbenchId)
-
-  const subTabDirectory = useMemo(
-    () => [
-      { label: 'Launch', path: workbenchBasePath },
-      {
-        label: (
-          <Flex
-            align="center"
-            gap="xxsmall"
-          >
-            Jobs
-            {hasInProgressJobs && <InProgressDotSC />}
-          </Flex>
-        ),
-        path: jobsTabPath,
-      },
-      {
-        label: 'Devboxes',
-        path: `${workbenchBasePath}/${WORKBENCH_DEVBOXES_REL_PATH}`,
-      },
-      {
-        label: 'Monitoring',
-        path: `${workbenchBasePath}/${WORKBENCHES_MONITORING_REL_PATH}`,
-      },
-      ...(workbench?.filesystemEnabled
-        ? [
-            {
-              label: 'Files',
-              path: `${workbenchBasePath}/${WORKBENCHES_FILES_REL_PATH}`,
-            },
-          ]
-        : []),
-      {
-        label: 'Issues',
-        path: `${workbenchBasePath}/${WORKBENCHES_ISSUES_REL_PATH}`,
-      },
-      {
-        label: 'Alerts',
-        path: `${workbenchBasePath}/${WORKBENCHES_ALERTS_REL_PATH}`,
-      },
-      {
-        label: 'Evals',
-        path: `${workbenchBasePath}/${WORKBENCHES_EVALS_REL_PATH}`,
-      },
-    ],
-    [
-      workbenchBasePath,
-      jobsTabPath,
-      hasInProgressJobs,
-      workbench?.filesystemEnabled,
-    ]
+  return (
+    <WorkbenchTabsContext.Provider value={tabsContext}>
+      <Flex
+        align="stretch"
+        height="100%"
+        minHeight={0}
+        overflow="hidden"
+      >
+        <WorkbenchPanelSlot
+          ref={setSidebarEl}
+          edge="left"
+          width={layout.sidebarWidth}
+          resizing={layout.sidebarResizing}
+        />
+        <Flex
+          direction="column"
+          flex={1}
+          minHeight={0}
+          minWidth={0}
+          overflow="auto"
+          css={{
+            backgroundColor: contentBackground
+              ? theme.colors[contentBackground]
+              : theme.mode === 'light'
+                ? theme.colors['page-background']
+                : theme.colors['fill-zero'],
+          }}
+        >
+          {/* only takes up room when a page has actions, e.g. search, or
+          subtabs, as work items' issues and alerts */}
+          <ActionsBarSC $visible={hasHeaderActions || isWorkItemsTab(tab)}>
+            {workbench && isWorkItemsTab(tab) && (
+              <WorkItemsTabs workbenchId={workbench.id} />
+            )}
+            <HeaderActionsSC ref={setHeaderActionsEl} />
+          </ActionsBarSC>
+          <PageRowSC>
+            <ContentColumnSC>
+              <Outlet context={outletContext} />
+            </ContentColumnSC>
+            <WorkbenchPanelSlot
+              ref={setSidecarEl}
+              edge="right"
+              width={layout.sidecarWidth}
+            />
+          </PageRowSC>
+        </Flex>
+      </Flex>
+    </WorkbenchTabsContext.Provider>
   )
+}
+
+// Edit workbench and the workbench's menu, shown on Launch, its default page
+export function WorkbenchActions() {
+  const navigate = useNavigate()
+  const { workbenchId, workbench, openToolsEdit, openDelete, openFork } =
+    useOutletContext<WorkbenchOutletContext>()
+  const workbenchBasePath = getWorkbenchAbsPath(workbenchId)
 
   const handleMoreMenuSelection = useCallback(
     (selectedKey: Key) => {
@@ -406,196 +382,136 @@ export function WorkbenchTabs() {
   )
 
   return (
-    <WorkbenchTabsContext.Provider value={tabsContext}>
-      <Flex
-        align="stretch"
-        height="100%"
-        minHeight={0}
-        overflow="hidden"
+    <>
+      <Button
+        secondary
+        small
+        as={Link}
+        to={`${workbenchBasePath}/${WORKBENCHES_EDIT_REL_PATH}`}
       >
-        <WorkbenchPanelSlot
-          ref={setSidebarEl}
-          edge="left"
-          width={layout.sidebarWidth}
-          resizing={layout.sidebarResizing}
+        Edit workbench
+      </Button>
+      <MoreMenu
+        disabled={!workbench}
+        maxHeight="min(80vh, 520px)"
+        triggerProps={{
+          iconFrameType: 'secondary',
+          size: 'medium',
+          iconSize: ICON_FRAME_ICON_SIZE.small,
+        }}
+        onSelectionChange={handleMoreMenuSelection}
+      >
+        <ListBoxItem
+          key={WorkbenchMoreMenuKey.Tools}
+          leftContent={<ToolsIcon size={ICON_FRAME_ICON_SIZE.small} />}
+          label="Tools"
         />
-        <Flex
-          direction="column"
-          flex={1}
-          minHeight={0}
-          minWidth={0}
-          overflow="auto"
-          css={{
-            backgroundColor: contentBackground
-              ? theme.colors[contentBackground]
-              : theme.mode === 'light'
-                ? theme.colors['page-background']
-                : theme.colors['fill-zero'],
-          }}
-        >
-          <PageToolbar
-            tabs={subTabDirectory}
-            activeFn={(path) => {
-              if (path === workbenchBasePath) return !tab
-              if (path === jobsTabPath) return tab === WORKBENCH_JOBS_REL_PATH
-              return path === `${workbenchBasePath}/${tab}`
-            }}
-          >
-            {showEditWorkbenchButton && (
-              <Button
-                secondary
-                small
-                as={Link}
-                to={`${workbenchBasePath}/${WORKBENCHES_EDIT_REL_PATH}`}
-              >
-                Edit workbench
-              </Button>
-            )}
-            <HeaderActionsSC ref={setHeaderActionsEl} />
-            <MoreMenu
-              disabled={!workbench}
-              maxHeight="min(80vh, 520px)"
-              triggerProps={{
-                iconFrameType: 'secondary',
-                size: 'medium',
-                iconSize: ICON_FRAME_ICON_SIZE.small,
-              }}
-              onSelectionChange={handleMoreMenuSelection}
-            >
-              {!showEditWorkbenchButton && (
-                <ListBoxItem
-                  key={WorkbenchMoreMenuKey.Edit}
-                  leftContent={
-                    <GearTrainIcon size={ICON_FRAME_ICON_SIZE.small} />
-                  }
-                  label="Edit workbench"
-                />
-              )}
-              <ListBoxItem
-                key={WorkbenchMoreMenuKey.Tools}
-                leftContent={<ToolsIcon size={ICON_FRAME_ICON_SIZE.small} />}
-                label="Tools"
-              />
-              <ListBoxItem
-                key={WorkbenchMoreMenuKey.Cron}
-                leftContent={
-                  <EventScheduleIcon size={ICON_FRAME_ICON_SIZE.small} />
-                }
-                label="Cron schedules"
-              />
-              <ListBoxItem
-                key={WorkbenchMoreMenuKey.Webhook}
-                leftContent={<WebhooksIcon size={ICON_FRAME_ICON_SIZE.small} />}
-                label="Webhook triggers"
-              />
-              <ListBoxItem
-                key={WorkbenchMoreMenuKey.Chatbots}
-                leftContent={<BotIcon size={ICON_FRAME_ICON_SIZE.small} />}
-                label="Chatbots"
-              />
-              <ListBoxItem
-                key={WorkbenchMoreMenuKey.SavedPrompts}
-                leftContent={<BookmarkIcon size={ICON_FRAME_ICON_SIZE.small} />}
-                label="Saved prompts"
-              />
-              <ListBoxItem
-                key={WorkbenchMoreMenuKey.EvalSettings}
-                leftContent={<TuningIcon size={ICON_FRAME_ICON_SIZE.small} />}
-                label="Eval settings"
-              />
-              <ListBoxItem
-                key={WorkbenchMoreMenuKey.Fork}
-                leftContent={<GitForkIcon size={ICON_FRAME_ICON_SIZE.small} />}
-                label="Fork workbench"
-              />
-              <ListBoxItem
-                key={WorkbenchMoreMenuKey.Delete}
-                destructive
-                leftContent={
-                  <TrashCanIcon
-                    size={ICON_FRAME_ICON_SIZE.small}
-                    color="icon-danger"
-                  />
-                }
-                label="Delete workbench"
-              />
-            </MoreMenu>
-          </PageToolbar>
-          <PageRowSC>
-            <ContentColumnSC>
-              <Outlet context={outletContext} />
-            </ContentColumnSC>
-            <WorkbenchPanelSlot
-              ref={setSidecarEl}
-              edge="right"
-              width={layout.sidecarWidth}
+        <ListBoxItem
+          key={WorkbenchMoreMenuKey.Cron}
+          leftContent={<EventScheduleIcon size={ICON_FRAME_ICON_SIZE.small} />}
+          label="Cron schedules"
+        />
+        <ListBoxItem
+          key={WorkbenchMoreMenuKey.Webhook}
+          leftContent={<WebhooksIcon size={ICON_FRAME_ICON_SIZE.small} />}
+          label="Webhook triggers"
+        />
+        <ListBoxItem
+          key={WorkbenchMoreMenuKey.Chatbots}
+          leftContent={<BotIcon size={ICON_FRAME_ICON_SIZE.small} />}
+          label="Chatbots"
+        />
+        <ListBoxItem
+          key={WorkbenchMoreMenuKey.SavedPrompts}
+          leftContent={<BookmarkIcon size={ICON_FRAME_ICON_SIZE.small} />}
+          label="Saved prompts"
+        />
+        <ListBoxItem
+          key={WorkbenchMoreMenuKey.EvalSettings}
+          leftContent={<TuningIcon size={ICON_FRAME_ICON_SIZE.small} />}
+          label="Eval settings"
+        />
+        <ListBoxItem
+          key={WorkbenchMoreMenuKey.Fork}
+          leftContent={<GitForkIcon size={ICON_FRAME_ICON_SIZE.small} />}
+          label="Fork workbench"
+        />
+        <ListBoxItem
+          key={WorkbenchMoreMenuKey.Delete}
+          destructive
+          leftContent={
+            <TrashCanIcon
+              size={ICON_FRAME_ICON_SIZE.small}
+              color="icon-danger"
             />
-          </PageRowSC>
-        </Flex>
-      </Flex>
-    </WorkbenchTabsContext.Provider>
-  )
-}
-
-// reads the status counts rather than a page of jobs, so this poll never
-// overwrites the paginated jobs list in the cache
-function useWorkbenchHasInProgressJobs(workbenchId: string) {
-  const { data, refetch } = useWorkbenchJobCountsQuery({
-    variables: { id: workbenchId },
-    skip: !workbenchId,
-    pollInterval: WORKBENCH_JOB_FALLBACK_POLL_INTERVAL,
-    fetchPolicy: 'cache-and-network',
-  })
-
-  // only a new job or one that stopped running changes whether any are in progress
-  useWorkbenchJobDeltaListener(workbenchId, (delta, job) => {
-    if (delta === Delta.Create || !isJobRunning(job.status)) refetch()
-  })
-
-  return useMemo(
-    () =>
-      (data?.workbench?.runCounts?.statuses ?? []).some(
-        (entry) =>
-          !!entry?.count &&
-          (entry.status === WorkbenchJobStatus.Pending ||
-            entry.status === WorkbenchJobStatus.Running)
-      ),
-    [data]
+          }
+          label="Delete workbench"
+        />
+      </MoreMenu>
+    </>
   )
 }
 
 // scrolls in place of the page column, which the sidecar row clips
 const ContentColumnSC = styled(PageColumnSC)({ overflow: 'auto' })
 
-const HeaderActionsSC = styled.div({ display: 'contents' })
+const isWorkItemsTab = (tab: string) =>
+  tab === WORKBENCHES_ISSUES_REL_PATH || tab === WORKBENCHES_ALERTS_REL_PATH
 
-const InProgressDotSC = styled.span(({ theme }) => ({
-  width: 6,
-  height: 6,
-  borderRadius: '50%',
-  backgroundColor: theme.colors['icon-info'],
-  flexShrink: 0,
+// work items is one page in the sidebar, its issues and alerts tabs on it
+function WorkItemsTabs({ workbenchId }: { workbenchId: string }) {
+  const basePath = getWorkbenchAbsPath(workbenchId)
+
+  return (
+    <WorkItemsTabsSC>
+      <ToolbarTabs
+        directory={[
+          {
+            label: 'Issues',
+            path: `${basePath}/${WORKBENCHES_ISSUES_REL_PATH}`,
+          },
+          {
+            label: 'Alerts',
+            path: `${basePath}/${WORKBENCHES_ALERTS_REL_PATH}`,
+          },
+        ]}
+      />
+    </WorkItemsTabsSC>
+  )
+}
+
+// the tabs at the start, the page's actions at the end
+const WorkItemsTabsSC = styled.div(({ theme }) => ({
+  display: 'flex',
+  marginLeft: theme.spacing.small,
+  marginRight: 'auto',
+  minWidth: 0,
 }))
 
-function renderWorkbenchSidebar(
-  sidebar: WorkbenchSidebar,
-  workbenchId: string,
-  onOpenToolsEdit: () => void
-): { node: ReactNode; width: number; resizing: boolean } {
+const HeaderActionsSC = styled.div({ display: 'contents' })
+
+const ActionsBarSC = styled.div<{ $visible: boolean }>(
+  ({ theme, $visible }) => ({
+    alignItems: 'center',
+    borderBottom: theme.borders.hairline,
+    display: $visible ? 'flex' : 'none',
+    flexShrink: 0,
+    gap: theme.spacing.small,
+    // level with a details list's search row beside it, whatever it holds
+    height: PAGE_TOOLBAR_HEIGHT,
+    justifyContent: 'flex-end',
+    padding: `0 ${theme.spacing.small}`,
+  })
+)
+
+function renderWorkbenchSidebar(sidebar: WorkbenchSidebar): {
+  node: ReactNode
+  width: number
+  resizing: boolean
+} {
   switch (sidebar.kind) {
     case 'none':
       return { node: null, width: 0, resizing: false }
-    case 'tools':
-      return {
-        node: (
-          <WorkbenchSidePanel
-            workbenchId={workbenchId}
-            onOpenToolsEdit={onOpenToolsEdit}
-          />
-        ),
-        width: WORKBENCH_SIDEBAR_WIDTH,
-        resizing: false,
-      }
     case 'custom':
       return {
         node: sidebar.content,

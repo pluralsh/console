@@ -59,7 +59,6 @@ export function WorkbenchFiles() {
 
   return (
     <WorkbenchPageLayout
-      showEditWorkbenchButton={false}
       sidebar={{
         kind: 'custom',
         content: (

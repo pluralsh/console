@@ -14,6 +14,7 @@ import (
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/acp"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/derr"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/harness"
 )
 
 // stopReasonError is the foreground stop reason of a turn (or thread start) that failed; its error says why.
@@ -202,6 +203,19 @@ func (m *Manager) runTurn(ctx context.Context, t *thread, qp *queuedPrompt) {
 
 	m.mu.Lock()
 	s := t.session
+	// A native session can restore a different model from the one configured at launch.
+	if t.agent == devboxv1.AgentType_AGENT_TYPE_AGY {
+		if t.autonomy != devboxv1.Autonomy_AUTONOMY_FULL || m.conns[t.agent] != c || !m.agyCurrentLocked(c) {
+			m.mu.Unlock()
+			fail(derr.InvalidAgentOrModel("Antigravity CLI requires full autonomy"))
+			return
+		}
+		if !harness.AgyAllowsModel(m.launches[t.agent], currentModel(s)) {
+			m.mu.Unlock()
+			fail(derr.InvalidAgentOrModel("select an allowed Antigravity model before sending a prompt"))
+			return
+		}
+	}
 	c.norm.TurnStarted(s.id)
 	e, _ := s.store.Apply(acp.Change{
 		Kind: acp.ChangePatch, SessionID: s.id, EntityType: devboxv1.EntityType_ENTITY_TYPE_USER_MESSAGE, EntityID: qp.messageID,

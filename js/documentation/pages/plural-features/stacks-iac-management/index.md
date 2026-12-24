@@ -18,7 +18,7 @@ To get a better idea of the full experience, take a look at this demo video (at 
 
 | Type | Use it for |
 | --- | --- |
-| `TERRAFORM` | Terraform configurations |
+| `TERRAFORM` | Terraform or OpenTofu configurations |
 | `TERRAGRUNT` | Terraform configurations orchestrated with Terragrunt |
 | `PULUMI` | Pulumi programs in supported runtimes |
 | `ANSIBLE` | Ansible playbooks |
@@ -82,6 +82,21 @@ This YAML is largely self-documenting. We are:
 * and we're executing in the `terraform/gke-cluster` folder
 
 You can also bind files and environment variables into the environment, although it is still best practice to use IRSA, GKE workload identity or similar mechanisms for issuing cloud credentials.
+
+# OpenTofu
+
+To run a stack with OpenTofu, keep `type: TERRAFORM` and set `spec.configuration.terraform.tofu` to `true`. The operator selects an OpenTofu-only runner. Stacks that omit this flag continue to use Terraform.
+
+```yaml
+spec:
+  type: TERRAFORM
+  configuration:
+    version: "1.13.11"
+    terraform:
+      tofu: true
+```
+
+For OpenTofu stacks, `version` selects the OpenTofu release. Omit it to use the default `1.13` series. When switching an existing stack, remove or replace any Terraform version pin and check the plan before approving it. If you override the runner image or tag, make sure it provides `tofu`.
 
 # Terragrunt parent folders
 

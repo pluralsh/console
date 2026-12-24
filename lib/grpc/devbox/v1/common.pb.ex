@@ -13,6 +13,7 @@ defmodule Devbox.V1.AgentType do
   field :AGENT_TYPE_OPENCODE, 3
   field :AGENT_TYPE_GEMINI, 4
   field :AGENT_TYPE_PI, 5
+  field :AGENT_TYPE_AGY, 6
 end
 
 defmodule Devbox.V1.InstanceStatus do
@@ -47,6 +48,7 @@ defmodule Devbox.V1.BillingMode do
   field :BILLING_MODE_UNSPECIFIED, 0
   field :BILLING_MODE_PROXY, 1
   field :BILLING_MODE_SUBSCRIPTION, 2
+  field :BILLING_MODE_API_KEY, 3
 end
 
 defmodule Devbox.V1.Autonomy do
@@ -154,6 +156,22 @@ defmodule Devbox.V1.SuspendReason do
   field :SUSPEND_REASON_EVICTION, 5
   field :SUSPEND_REASON_SNAPSHOT, 6
   field :SUSPEND_REASON_HOME_UNAVAILABLE, 7
+  field :SUSPEND_REASON_UPDATE, 8
+end
+
+defmodule Devbox.V1.RebaseState do
+  @moduledoc false
+
+  use Protobuf,
+    enum: true,
+    full_name: "devbox.v1.RebaseState",
+    protoc_gen_elixir_version: "0.16.0",
+    syntax: :proto3
+
+  field :REBASE_STATE_UNSPECIFIED, 0
+  field :REBASE_STATE_IN_PROGRESS, 1
+  field :REBASE_STATE_SUCCEEDED, 2
+  field :REBASE_STATE_FAILED, 3
 end
 
 defmodule Devbox.V1.AutonomyPolicy do

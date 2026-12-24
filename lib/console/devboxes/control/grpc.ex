@@ -79,7 +79,8 @@ defmodule Console.Devboxes.Control.Grpc do
       idle_policy: idle_policy(opts[:idle_policy] || Devbox.idle_policy(devbox)),
       max_running_threads: inst.max_running_threads || 0,
       idempotency_key: inst.id,
-      decision_review: Console.Devboxes.decision_review?()
+      decision_review: Console.Devboxes.decision_review?(),
+      console_sign_in: !!inst.console_sign_in
     }
 
     case {run, opts[:snapshot]} do
@@ -123,14 +124,33 @@ defmodule Console.Devboxes.Control.Grpc do
   end
 
   @impl true
+  def rebase_instance(inst, opts) do
+    req = %V1.RebaseInstanceRequest{
+      instance_id: inst.id,
+      reason: Proto.str(opts[:reason]),
+      requested_by: principal(opts[:principal]),
+      only_if_idle: opts[:only_if_idle] || false
+    }
+    call(cluster_id(inst), :rebase_instance, req) |> to_map()
+  end
+
+  @impl true
   def set_agent_billing(inst, launch) do
-    req = %V1.SetAgentBillingRequest{instance_id: inst.id, agent: agent_launch(launch), requested_by: principal(launch[:principal])}
+    %{devbox: devbox} = inst = Repo.preload(inst, :devbox)
+    agent = agent_launch(launch, Devbox.agent(devbox, launch.agent))
+    req = %V1.SetAgentBillingRequest{instance_id: inst.id, agent: agent, requested_by: principal(launch[:principal])}
     call(cluster_id(inst), :set_agent_billing, req) |> to_map()
   end
 
   @impl true
   def push_credential(_inst, _credential),
     do: {:error, :unsupported}
+
+  @impl true
+  def set_console_sign_in(inst, enabled) do
+    req = %V1.SetConsoleSignInRequest{instance_id: inst.id, enabled: !!enabled}
+    call(cluster_id(inst), :set_console_sign_in, req) |> to_map()
+  end
 
   ## threads
 
@@ -442,7 +462,7 @@ defmodule Console.Devboxes.Control.Grpc do
       port: opts[:port] || 0,
       start_browser: kind == :vnc && %V1.StartBrowserRequest{instance_id: inst.id, url: Proto.str(opts[:url])} || nil,
       requested_by: principal(opts[:principal]),
-      resume_if_suspended: true
+      resume_if_suspended: kind != :agy_login
     }
     with {:ok, %V1.OpenStreamResponse{} = resp} <- call(cluster_id(inst), :open_stream, req) do
       resp = Proto.to_map(resp)
@@ -604,27 +624,34 @@ defmodule Console.Devboxes.Control.Grpc do
 
   # every agent the box offers gets a launch, so proxy-billed ones learn the proxy's models too
   defp agent_launches(%DevboxInstance{} = inst, %Devbox{agents: agents}) do
-    Enum.map(agents || [], &agent_launch(Billing.for_agent(inst, &1.type)))
+    Enum.map(agents || [], &agent_launch(Billing.for_agent(inst, &1.type), &1))
   end
 
-  defp agent_launch(launch) do
+  defp agent_launch(launch, agent) do
     %V1.AgentLaunch{
       agent: Proto.enum(launch[:agent], V1.AgentType),
       billing: Proto.enum(launch[:billing], V1.BillingMode),
       credential_id: Proto.str(launch[:credential_id]),
       credential_kind: Proto.str(launch[:credential_kind]),
       allow_collaborators: !!launch[:allow_collaborators],
-      proxy_models: proxy_models(launch)
+      proxy_models: proxy_models(launch, agent)
     }
   end
 
-  defp proxy_models(%{billing: :proxy, agent: agent}) do
+  defp proxy_models(%{billing: billing, agent: :agy}, %Devbox.Agent{probe_status: :ok} = agent) do
+    case Console.Devboxes.offered_models(agent, billing) do
+      [default | _] = models -> %V1.ProxyModels{default_model: default, models: models}
+      [] -> nil
+    end
+  end
+  defp proxy_models(%{agent: :agy}, _), do: nil
+  defp proxy_models(%{billing: :proxy, agent: agent}, _) do
     case ProxyModels.for_agent(agent) do
       %{} = m -> %V1.ProxyModels{default_model: m.default_model, models: m.models, aliases: m.aliases}
       nil -> nil
     end
   end
-  defp proxy_models(_), do: nil
+  defp proxy_models(_, _), do: nil
 
   defp interaction_response(%{option_id: id}),
     do: %V1.InteractionResponse{response: {:permission, %V1.PermissionOutcome{outcome: {:selected_option_id, id}}}}

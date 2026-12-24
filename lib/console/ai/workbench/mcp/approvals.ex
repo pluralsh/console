@@ -265,6 +265,7 @@ defmodule Console.AI.Workbench.MCP.Approvals do
   end
 
   defp wait(%WorkbenchMcpApproval{id: id} = approval, deadline, on_chunk) do
+    remaining = max(deadline - System.monotonic_time(:millisecond), 0)
     receive do
       {:workbench_mcp_approval, ^id, :outcome} -> take(id)
       {:workbench_mcp_approval, ^id, {:chunk, chunk, seq}} ->
@@ -272,9 +273,23 @@ defmodule Console.AI.Workbench.MCP.Approvals do
         wait(approval, deadline, on_chunk)
       {:workbench_mcp_approval, ^id, _} -> wait(approval, deadline, on_chunk)
     after
-      max(deadline - System.monotonic_time(:millisecond), 0) -> give_up(approval, on_chunk)
+      min(remaining, heartbeat()) ->
+        if remaining <= heartbeat() do
+          give_up(approval, on_chunk)
+        else
+          beat(on_chunk)
+          wait(approval, deadline, on_chunk)
+        end
     end
   end
+
+  # a held call reports progress now and then, so agents that abort a call gone quiet (claude after 5 minutes) keep
+  # waiting for the approval and the run after it
+  @heartbeat :timer.seconds(60)
+  defp heartbeat(), do: Console.conf(:mcp_approval_heartbeat, @heartbeat)
+
+  defp beat(on_chunk) when is_function(on_chunk, 2), do: on_chunk.("Waiting on approval in Plural", nil)
+  defp beat(_), do: :ok
 
   # a devbox call stops waiting and leaves the outcome to the thread
   defp give_up(%WorkbenchMcpApproval{id: id, session_id: session_id}, _) when is_binary(session_id) do
@@ -367,7 +382,7 @@ defmodule Console.AI.Workbench.MCP.Approvals do
   end
 
   defp deliver_to_thread(nil, approval, thread, user) do
-    with {:ok, _} <- Threads.send_prompt(thread.id, outcome_prompt(approval), user, [], prompt_id: approval.id),
+    with {:ok, _} <- Threads.send_prompt(thread.id, outcome_prompt(approval), user, [], prompt_id: outcome_prompt_id(approval)),
       do: mark_delivered(approval)
   end
 
@@ -519,6 +534,13 @@ defmodule Console.AI.Workbench.MCP.Approvals do
     do: "Your #{tool} call was denied by #{approver(approval)}, so it was not run."
   defp outcome_prompt(%WorkbenchMcpApproval{tool: tool}),
     do: "Your #{tool} call was not approved in time, so it was not run."
+
+  @doc """
+  The prompt id an outcome is delivered to its thread under.  The box dedupes prompts by id, and clients recognize the
+  prefix and leave the prompt out of the thread's history and queue: the approval's card already shows the outcome.
+  """
+  @spec outcome_prompt_id(WorkbenchMcpApproval.t) :: binary
+  def outcome_prompt_id(%WorkbenchMcpApproval{id: id}), do: "mcp-approval:#{id}"
 
   defp approver(%WorkbenchMcpApproval{approver: %User{name: name}}) when is_binary(name), do: name
   defp approver(_), do: "the user"

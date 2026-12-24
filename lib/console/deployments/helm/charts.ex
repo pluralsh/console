@@ -35,6 +35,8 @@ defmodule Console.Deployments.Helm.Charts do
   end
 
   @spec get(Service.t) :: {:ok, HelmChart.t} | Console.error
+  def get(%Service{helm: %Service.Helm{url: url}}) when is_binary(url) and url != "",
+    do: {:error, "service uses a native helm url, not a flux helm chart"}
   def get(%Service{helm: %Service.Helm{chart: chart, version: vsn, repository: %{namespace: ns, name: n}}})
     when is_binary(chart) and is_binary(vsn) do
     name = chart_name(n, chart, vsn)

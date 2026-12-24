@@ -17,18 +17,14 @@ data:
     #!/bin/bash
 
     [[ -f $REDIS_PASSWORD_FILE ]] && export REDIS_PASSWORD="$(< "${REDIS_PASSWORD_FILE}")"
-    {{- if and .Values.kas.redis.master.containerSecurityContext.runAsUser (eq (.Values.kas.redis.master.containerSecurityContext.runAsUser | int) 0) }}
-    useradd redis
-    chown -R redis {{ .Values.kas.redis.master.persistence.path }}
-    {{- end }}
-    if [[ -f /opt/bitnami/redis/mounted-etc/master.conf ]];then
-        cp /opt/bitnami/redis/mounted-etc/master.conf /opt/bitnami/redis/etc/master.conf
+    if [[ -f /opt/redis-chart/mounted-etc/master.conf ]];then
+        cp /opt/redis-chart/mounted-etc/master.conf /opt/redis-chart/etc/master.conf
     fi
-    if [[ -f /opt/bitnami/redis/mounted-etc/redis.conf ]];then
-        cp /opt/bitnami/redis/mounted-etc/redis.conf /opt/bitnami/redis/etc/redis.conf
+    if [[ -f /opt/redis-chart/mounted-etc/redis.conf ]];then
+        cp /opt/redis-chart/mounted-etc/redis.conf /opt/redis-chart/etc/redis.conf
     fi
-    if [[ -f /opt/bitnami/redis/mounted-etc/users.acl ]];then
-        cp /opt/bitnami/redis/mounted-etc/users.acl /opt/bitnami/redis/etc/users.acl
+    if [[ -f /opt/redis-chart/mounted-etc/users.acl ]];then
+        cp /opt/redis-chart/mounted-etc/users.acl /opt/redis-chart/etc/users.acl
     fi
     {{- if .Values.kas.redis.tls.enabled }}
     ARGS=("--port" "0")
@@ -51,8 +47,8 @@ data:
     {{- else }}
     ARGS+=("--protected-mode" "no")
     {{- end }}
-    ARGS+=("--include" "/opt/bitnami/redis/etc/redis.conf")
-    ARGS+=("--include" "/opt/bitnami/redis/etc/master.conf")
+    ARGS+=("--include" "/opt/redis-chart/etc/redis.conf")
+    ARGS+=("--include" "/opt/redis-chart/etc/master.conf")
     {{- if .Values.kas.redis.master.extraFlags }}
     {{- range .Values.kas.redis.master.extraFlags }}
     ARGS+=({{ . | quote }})

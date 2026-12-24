@@ -33,6 +33,20 @@ func GetPluralEnvSlice(key string, fallback []string) []string {
 	return fallback
 }
 
+func GetPluralEnvInt64(key string, fallback int64) int64 {
+	value := GetPluralEnv(key, "")
+	if value == "" {
+		return fallback
+	}
+
+	parsed, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || parsed <= 0 {
+		return fallback
+	}
+
+	return parsed
+}
+
 func GetPluralEnvBool(key string, fallback bool) bool {
 	value := GetPluralEnv(key, "")
 	if value == "" {

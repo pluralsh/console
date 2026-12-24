@@ -72,7 +72,11 @@ defmodule Console.AI.Workbench.Engine do
   def new(%WorkbenchJob{} = job) do
     %{user: user, workbench: workbench} = job = preload_job(job)
 
+    # a job its user started under a temporary credential carries its group until it expires, even mid run (see
+    # `Console.Schema.Group.live/2`), tools all act as `job.user`
     user = Console.Services.Rbac.preload(user)
+           |> Console.Deployments.TemporaryCredentials.elevate(job.elevation_id)
+    job = %{job | user: user}
     tools = backfill_chat(workbench.tools, job)
 
     # MCP clients must be up before Environment.new/3 indexes tools via tools/list.

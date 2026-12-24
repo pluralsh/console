@@ -134,20 +134,57 @@ defmodule Console.Deployments.Pr.Impl.Azure do
   defp commit_status_state(_), do: "pending"
 
   def merge(conn, %PullRequest{url: url}) do
-    body = %{
-      status: :completed,
-      completionOptions: %{
-        deleteSourceBranch: true,
-        mergeStrategy: "squash"
-      }
-    }
-
     with {:ok, name, number} <- get_pull_id(url),
          {:ok, conn} <- connection(conn),
          {:ok, repo_id} <- get_repo_id(conn, name),
-         {:ok, _} <- patch(conn, "/git/repositories/#{repo_id}/pullrequests/#{number}", body),
-      do: :ok
+         path = "/git/repositories/#{repo_id}/pullrequests/#{number}",
+         {:ok, pr} <- get(conn, path) do
+      case mergeability(pr) do
+        :merged -> :ok
+        {:ok, sha} ->
+          # azure only completes a pr if we tell it which source commit we're merging, and refuses (or queues the merge
+          # behind policy) otherwise
+          patch(conn, path, %{
+            status: "completed",
+            lastMergeSourceCommit: %{commitId: sha},
+            completionOptions: %{
+              deleteSourceBranch: true,
+              mergeStrategy: "squash"
+            }
+          })
+          |> case do
+            {:ok, _} -> :ok
+            err -> err
+          end
+        {:error, _} = err -> err
+      end
+    end
   end
+
+  @blocking_merge_statuses ~w(conflicts rejectedByPolicy failure)
+
+  @doc false
+  def mergeability(%{"status" => "completed"}), do: :merged
+  def mergeability(%{"status" => status}) when status != "active",
+    do: {:error, "pull request is #{status}, not active"}
+  def mergeability(%{"isDraft" => true}), do: {:error, "pull request is still a draft"}
+  def mergeability(%{"mergeStatus" => status} = pr) when status in @blocking_merge_statuses,
+    do: {:error, "pull request is not mergeable (#{status}): #{pr["mergeFailureMessage"] || "no details from azure devops"}"}
+  def mergeability(%{"reviewers" => [_ | _] = reviewers} = pr) do
+    case Enum.find(reviewers, &((&1["vote"] || 0) < 0)) do
+      %{"displayName" => name, "vote" => vote} ->
+        {:error, "pull request is blocked by #{name} (#{vote_name(vote)})"}
+      _ -> source_commit(pr)
+    end
+  end
+  def mergeability(pr), do: source_commit(pr)
+
+  defp source_commit(%{"lastMergeSourceCommit" => %{"commitId" => sha}}) when is_binary(sha), do: {:ok, sha}
+  defp source_commit(_), do: {:error, "azure devops has not computed the pull request's source commit yet"}
+
+  defp vote_name(-10), do: "rejected"
+  defp vote_name(-5), do: "waiting for author"
+  defp vote_name(v), do: "vote #{v}"
 
   def pr_info(url) do
     with {:ok, repo_id, number} <- get_pull_id(url) do
@@ -235,10 +272,12 @@ defmodule Console.Deployments.Pr.Impl.Azure do
   defp ref_to_branch_name(name) when is_binary(name), do: name
   defp ref_to_branch_name(_), do: nil
 
+  # azure votes are 10 (approved), 5 (approved with suggestions), 0 (none), -5 (waiting for author), -10 (rejected)
   defp approval(%{"reviewers" => [_ | _] = reviewers}) do
     approver = Enum.max_by(reviewers, & &1["vote"] || 0)
-    case Enum.sum_by(reviewers, & &1["vote"] || 0) do
-      v when v > 5 -> %{approver: approver["displayName"], approved: true}
+    blocked? = Enum.any?(reviewers, &((&1["vote"] || 0) < 0))
+    case approver["vote"] || 0 do
+      v when v >= 5 and not blocked? -> %{approver: approver["displayName"], approved: true}
       _ -> %{}
     end
   end

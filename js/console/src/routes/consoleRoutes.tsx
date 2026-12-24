@@ -7,6 +7,13 @@ import { Security } from 'components/profile/Security'
 import { Navigate, Route, RouteObject, Routes } from 'react-router-dom'
 
 import { GitHubSetup } from 'components/cloud-setup/GitHubSetup.tsx'
+import { TemporaryCredentialRequestPage } from 'components/temporary-credentials/TemporaryCredentialRequestPage'
+import { ProfileTemporaryCredentials } from 'components/temporary-credentials/ConsoleTemporaryCredentials'
+import {
+  PROFILE_TEMPORARY_CREDENTIALS_REL_PATH,
+  TEMPORARY_CREDENTIAL_REQUEST_PARAM_ID,
+  TEMPORARY_CREDENTIAL_REQUEST_REL_PATH,
+} from './temporaryCredentialsRoutesConsts'
 import { aiRoutes } from './aiRoutes.tsx'
 import { alertRoutes } from './alertRoutes'
 import { cdRoutes } from './cdRoutes'
@@ -62,6 +69,10 @@ const profileRoutes = [
       path={AI_SUBSCRIPTIONS_REL_PATH}
       element={<AiSubscriptions />}
     />
+    <Route
+      path={PROFILE_TEMPORARY_CREDENTIALS_REL_PATH}
+      element={<ProfileTemporaryCredentials />}
+    />
   </Route>,
 ]
 
@@ -99,6 +110,10 @@ export const consoleRoutes: RouteObject[] = [
   {
     path: 'github/setup',
     element: <GitHubSetup />,
+  },
+  {
+    path: `${TEMPORARY_CREDENTIAL_REQUEST_REL_PATH}/:${TEMPORARY_CREDENTIAL_REQUEST_PARAM_ID}`,
+    element: <TemporaryCredentialRequestPage />,
   },
   ...secretsRoutes,
 ]

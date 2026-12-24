@@ -1,5 +1,6 @@
 import { Client, createClient } from '../generated/kubernetes/client'
 import { fetchToken } from './auth'
+import { kasAuthorization } from './temporaryCredentialStore'
 
 const clients = new Map<string, Client>()
 
@@ -8,7 +9,8 @@ export const AxiosInstance = (clusterID: string) => {
     const client = createClient()
 
     client.instance.interceptors.request.use((config) => {
-      config.headers.Authorization = `Bearer plrl:${clusterID}:${fetchToken()}`
+      // a temporary credential the user opted into for this cluster wins over their own token while it lasts
+      config.headers.Authorization = kasAuthorization(clusterID, fetchToken)
       return config
     })
 

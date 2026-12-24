@@ -1,37 +1,29 @@
 import { styledThemeDark } from '@pluralsh/design-system'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { DevboxInstanceTinyFragment } from 'generated/graphql'
+import { DevboxInstanceFragment, DevboxInstanceStatus } from 'generated/graphql'
 import { ThemeProvider } from 'styled-components'
 import { describe, expect, it, vi } from 'vitest'
 
-const summarize = vi.fn()
-vi.mock('generated/graphql', async (original) => ({
-  ...(await original<typeof import('generated/graphql')>()),
-  useSummarizeDevboxInstanceMutation: () => [summarize, { loading: false }],
-}))
-vi.mock('components/utils/SimpleToastContext', () => ({
-  useSimpleToast: () => ({ popToast: vi.fn() }),
-}))
+import { DevboxInstanceSummary, summaryOutdated } from './DevboxInstanceSummary'
 
-const { DevboxInstanceSummary, summaryOutdated } = await import(
-  './DevboxInstanceSummary'
-)
+const instance = (attrs: Partial<DevboxInstanceFragment>) =>
+  ({ id: 'inst-1', ...attrs }) as DevboxInstanceFragment
 
-const instance = (attrs: Partial<DevboxInstanceTinyFragment>) =>
-  ({ id: 'inst-1', ...attrs }) as DevboxInstanceTinyFragment
+const NOW = new Date('2026-12-04T12:00:00Z')
 
-const renderShelf = (inst: DevboxInstanceTinyFragment, onClose = vi.fn()) =>
+const renderShelf = (inst: DevboxInstanceFragment, onClose = vi.fn()) =>
   render(
     <ThemeProvider theme={styledThemeDark}>
       <DevboxInstanceSummary
         instance={inst}
+        now={NOW}
         onClose={onClose}
       />
     </ThemeProvider>
   )
 
 describe('DevboxInstanceSummary', () => {
-  it('shows the summary, refreshes it and closes', () => {
+  it('shows the summary and closes, with no way to rewrite it by hand', () => {
     const onClose = vi.fn()
     renderShelf(
       instance({
@@ -43,16 +35,34 @@ describe('DevboxInstanceSummary', () => {
     )
     expect(screen.getByText('Fixing the flaky ingest test.')).toBeTruthy()
     expect(screen.getByText(/there has been activity since/)).toBeTruthy()
-    fireEvent.click(screen.getByText('Refresh'))
-    expect(summarize).toHaveBeenCalled()
+    expect(screen.queryByText('Refresh')).toBeNull()
     fireEvent.click(screen.getByLabelText('Close summary'))
     expect(onClose).toHaveBeenCalled()
   })
 
-  it('offers to write a summary when there is none', () => {
+  it('lists where it runs, how long it has been up and who started it', () => {
+    renderShelf(
+      instance({
+        status: DevboxInstanceStatus.Running,
+        awakeSince: '2026-12-04T10:00:00Z',
+        user: { id: 'u', name: 'Sam Lee', email: 'sam@example.com' },
+        devbox: {
+          id: 'box',
+          name: 'devbox-vm',
+          cluster: { id: 'c', name: 'devbox-dev' },
+        } as DevboxInstanceFragment['devbox'],
+      })
+    )
+    const facts = screen.getByLabelText('Instance details')
+    expect(facts.textContent).toContain('Clusterdevbox-dev')
+    expect(facts.textContent).toContain('Up2h')
+    expect(facts.textContent).toContain('Started bySam Lee')
+  })
+
+  it('says when there is no summary yet', () => {
     renderShelf(instance({}))
     expect(screen.getByText(/No summary yet/)).toBeTruthy()
-    expect(screen.getByText('Summarize')).toBeTruthy()
+    expect(screen.queryByText('Summarize')).toBeNull()
   })
 
   it('counts a summary as outdated only once there was activity after it', () => {

@@ -15,10 +15,16 @@ import { createLink } from './absintheUploadLink'
 import { createClient } from 'graphql-ws'
 import { Socket as PhoenixSocket } from 'phoenix'
 import { mergeConnectionsByNodeId } from 'utils/graphql'
+import {
+  keepAnswer,
+  mergeInstanceInteractions,
+  mergeInteractionState,
+} from 'components/workbenches/workbench/devboxes/devboxInteractions'
 import { isDocumentHidden, onReturnToTab } from 'utils/visibility'
 
 import fragments from '../generated/fragments.json'
 import { fetchToken } from './auth'
+import { sudoHeaders } from './sudo'
 
 import { onErrorHandler } from './refreshToken'
 import { shouldRetryRequest } from './retryPolicy'
@@ -50,6 +56,22 @@ export const authenticatedCacheConfig: InMemoryCacheConfig = {
     // an entity is only unique by session, type and id (claude's thinking and
     // its reply share an api message id), and the timeline reducer owns them
     DevboxEntity: { keyFields: false },
+    // a devbox question or approval reaches the cache from index deltas and from queries, and a query read before a
+    // delta can land after it. A request only moves forward (pending, then answered, cancelled or expired), so the
+    // older write can't reopen an answered form, and the instance's pending list keeps what a delta just added
+    DevboxInteraction: {
+      fields: {
+        state: { merge: mergeInteractionState },
+        answeredAt: { merge: keepAnswer },
+        response: { merge: keepAnswer },
+        answeredBy: { merge: keepAnswer },
+      },
+    },
+    DevboxInstance: {
+      fields: {
+        interactions: { merge: mergeInstanceInteractions },
+      },
+    },
     Command: {
       fields: {
         exitCode: {
@@ -102,12 +124,17 @@ export const authenticatedCacheConfig: InMemoryCacheConfig = {
   },
 }
 
+// Apollo's dev-mode devtools hint fires a timer 10s after a client is created; under vitest that can outlive the
+// test file's jsdom and throw "window is not defined" as an unhandled error, so leave devtools off in tests
+const devtools = { enabled: import.meta.env.MODE !== 'test' }
+
 export const { client, socket } = buildClient(
   { gql: GQL_URL, ws: WS_URI, gqlws: GQL_WS_URI },
   fetchToken
 )
 
 export const authlessClient = new ApolloClient({
+  devtools,
   link: createLink({ uri: GQL_URL }),
   cache: new InMemoryCache(authlessCacheConfig),
 })
@@ -139,11 +166,13 @@ export function buildClient(
   }
   const httpLink = createLink({ uri: gqlUrl, fetch: customFetch })
 
-  const authLink = setContext((_, { headers }) => {
+  const authLink = setContext(({ operationName }, { headers }) => {
     const authorization = currentAuthorization()
     const authHeaders = authorization ? { authorization } : {}
 
-    return { headers: { ...headers, ...authHeaders } }
+    return {
+      headers: { ...headers, ...authHeaders, ...sudoHeaders(operationName) },
+    }
   })
 
   const errorLink = onError(onErrorHandler)
@@ -202,6 +231,7 @@ export function buildClient(
   )
 
   const client = new ApolloClient({
+    devtools,
     link: splitLink,
     // nobody sees a background tab's data, so its polls wait until it's shown again
     defaultOptions: {

@@ -9,16 +9,18 @@ import (
 
 	"github.com/pluralsh/console/go/ai-proxy/api"
 	"github.com/pluralsh/console/go/ai-proxy/internal/helpers"
-	"github.com/pluralsh/console/go/ai-proxy/internal/log"
 )
 
 const (
 	embeddingsEndpoint = "/v1/embeddings"
 )
 
-func NewOpenAIEmbeddingsProxy(host string, tokenRotator *helpers.RoundRobinTokenRotator) (api.OpenAIProxy, error) {
+func NewOpenAIEmbeddingsProxy(host string, tokenRotator *helpers.RoundRobinTokenRotator, overlays api.Overlays) (api.OpenAIProxy, error) {
 	if len(tokenRotator.Tokens) == 0 {
 		return nil, fmt.Errorf("at least one token is required")
+	}
+	if err := validateAzure(overlays.Azure); err != nil {
+		return nil, err
 	}
 
 	parsedURL, err := helpers.ParseProviderBaseURL(host)
@@ -26,11 +28,23 @@ func NewOpenAIEmbeddingsProxy(host string, tokenRotator *helpers.RoundRobinToken
 		return nil, err
 	}
 
-	reverse := &httputil.ReverseProxy{
+	proxy := &OpenAIProxy{
+		tokenRotator: tokenRotator,
+		overlays:     overlays,
+		embeddings:   true,
+	}
+	proxy.proxy = &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
-			r.Out.Header.Set("Authorization", "Bearer "+tokenRotator.GetNextToken())
-
 			r.SetXForwarded()
+
+			if targetFrom(r.In.Context()) == targetAzure {
+				applyAzure(r, overlays.Azure.Endpoint, azureUpstreamPath(r.In.URL.Path), overlays.Azure.APIKey)
+				logProxy(r)
+				return
+			}
+
+			r.Out.Header.Del("api-key")
+			r.Out.Header.Set("Authorization", "Bearer "+tokenRotator.GetNextToken())
 
 			targetURL, err := url.Parse(embeddingsEndpoint)
 			if err != nil {
@@ -43,16 +57,9 @@ func NewOpenAIEmbeddingsProxy(host string, tokenRotator *helpers.RoundRobinToken
 			r.Out.Host = parsedURL.Host
 			r.Out.URL.Path = targetURL.Path
 
-			klog.V(log.LogLevelDebug).InfoS(
-				"proxying request",
-				"from", fmt.Sprintf("%s %s", r.In.Method, r.In.URL.Path),
-				"to", r.Out.URL.String(),
-			)
+			logProxy(r)
 		},
 	}
 
-	return &OpenAIProxy{
-		proxy:        reverse,
-		tokenRotator: tokenRotator,
-	}, nil
+	return proxy, nil
 }

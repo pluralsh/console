@@ -1,7 +1,7 @@
 defmodule Console.AI.Tools.Workbench.Observability.Plrl.Logs do
   use Console.AI.Tools.Workbench.Base
   import Piazza.Ecto.Schema
-  alias Console.AI.Tools.Workbench.Observability.TimeRange
+  alias Console.AI.Tools.Workbench.Observability.{TimeRange, LogOutput}
   alias Console.Logs.{Query, Provider, Time, Line}
   alias Console.AI.Tools.Workbench.Output
 
@@ -50,8 +50,9 @@ defmodule Console.AI.Tools.Workbench.Observability.Plrl.Logs do
     query = logs_query(logs)
     with {:ok, query} <- Query.accessible(query, user),
          {:ok, logs} <- Provider.query(query),
-         {:ok, content} <- Jason.encode(logs) do
-      {:ok, %{content: Output.truncate(content), logs: Enum.map(Enum.take(logs, @log_limit), &to_log/1)}}
+         logs = Enum.map(logs, &to_log/1),
+         {:ok, content} <- Output.json(LogOutput.model_output(logs)) do
+      {:ok, %{content: content, logs: Enum.take(logs, @log_limit)}}
     end
   end
 

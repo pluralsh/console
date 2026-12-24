@@ -47,6 +47,7 @@ defmodule Console.GraphQl.Deployments.Workbench do
     field :flow_id, :id, description: "the flow this job is associated with"
     field :modes,   :workbench_job_modes_attributes, description: "mode-specific options for this job"
     field :attachments, list_of(:upload), description: "files to attach to the prompt, which are uploaded to the workbench filesystem"
+    field :elevation_id, :id, description: "the id of a live temporary credential request of yours to run this job under, with its group's console access (and kubernetes access on its cluster) until it ends"
   end
 
   input_object :workbench_job_modes_attributes do

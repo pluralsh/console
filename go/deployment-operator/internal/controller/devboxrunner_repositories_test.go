@@ -123,6 +123,35 @@ func TestDevboxGoldenEgressPolicy(t *testing.T) {
 	})).To(BeTrue(), "the SCM rule still injects credentials")
 }
 
+func TestDevboxGoldenAntigravity(t *testing.T) {
+	g := NewWithT(t)
+	runner := &v1alpha1.DevboxRunner{}
+	runner.Spec.Agents = []v1alpha1.DevboxAgent{{Type: v1alpha1.DevboxAgentGemini}}
+	g.Expect(devboxGoldenEgressPolicy(runner)).To(BeNil())
+	runner.Spec.Agents = append(runner.Spec.Agents, v1alpha1.DevboxAgent{Type: v1alpha1.DevboxAgentAgy})
+	g.Expect(runner.Spec.HasGoldenBootWork()).To(BeTrue())
+	hasStorage := func() bool {
+		policy := devboxGoldenEgressPolicy(runner)
+		return policy != nil && lo.ContainsBy(policy.Rules, func(r *ateapi.EgressRule) bool {
+			return lo.Contains(r.GetTlsPassthrough().GetHostnames(), "storage.googleapis.com")
+		})
+	}
+	g.Expect(hasStorage()).To(BeTrue())
+	policy := devboxGoldenEgressPolicy(runner)
+	g.Expect(policy.Rules).To(HaveLen(1))
+	g.Expect(policy.Rules[0].GetTlsPassthrough().GetHostnames()).To(Equal([]string{"storage.googleapis.com"}))
+	runner.Spec.PackageServers = &v1alpha1.DevboxPackageServers{Go: lo.ToPtr(false)}
+	g.Expect(hasStorage()).To(BeFalse(), "a restricted runner does not gain access to Google Storage")
+	g.Expect(devboxGoldenEgressPolicy(runner)).To(BeNil())
+	runner.Spec.HTTPAllowlist = []v1alpha1.DevboxHTTPAllowlistEntry{{Host: "storage.googleapis.com", Passthrough: lo.ToPtr(true)}}
+	g.Expect(hasStorage()).To(BeTrue())
+	runner.Spec.HTTPAllowlist = []v1alpha1.DevboxHTTPAllowlistEntry{{Host: "*.googleapis.com"}}
+	runner.Spec.AllowPublicEgress = lo.ToPtr(true)
+	policy = devboxGoldenEgressPolicy(runner)
+	g.Expect(policy.Rules).To(HaveLen(1))
+	g.Expect(policy.Rules[0].GetHttps().GetHostnames()).To(Equal([]string{"storage.googleapis.com"}))
+}
+
 func TestDevboxGoldenBootTimeout(t *testing.T) {
 	g := NewWithT(t)
 	spec := v1alpha1.DevboxRunnerSpec{}

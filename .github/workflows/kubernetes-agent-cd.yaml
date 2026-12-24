@@ -164,11 +164,3 @@ jobs:
           images: |
             ghcr.io/pluralsh/kubernetes-agent
             docker.io/pluralsh/kubernetes-agent
-      - name: slack webhook
-        uses: 8398a7/action-slack@v3
-        with:
-          status: ${{ job.status }}
-          fields: workflow,job,repo,message,commit,author
-        env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK }}
-        if: always()

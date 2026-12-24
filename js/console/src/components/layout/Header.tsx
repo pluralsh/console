@@ -9,9 +9,12 @@ import AwaitingReviewLauncher from '../awaiting-review/AwaitingReviewLauncher'
 import NotificationsLauncher from '../notifications/NotificationsLauncher'
 
 import { ChatbotLauncher } from 'components/ai/chatbot/Chatbot'
+import { TemporaryCredentialHeaderChips } from 'components/temporary-credentials/TemporaryCredentialHeaderChip'
 import DemoBanner from './DemoBanner'
 import { HeaderProjectSelect } from './HeaderProjectSelect'
+import { HeaderInfraButton } from './HeaderInfraButton'
 import { HeaderWorkbenchSelect } from './HeaderWorkbenchSelect'
+import { useSidebarMode } from './Sidebar'
 import { HEADER_HEIGHT } from './layoutConsts'
 import { useSubheaderBackButton } from './useSubheaderBackButton'
 import { AI_AGENT_RUNS_ABS_PATH } from 'routes/aiRoutesConsts'
@@ -42,9 +45,11 @@ const HeaderContentSC = styled.div(({ theme }) => ({
 export default function Header() {
   const backButton = useSubheaderBackButton()
   const { pathname } = useLocation()
-  const showWorkbenchSelect = !HIDE_WORKBENCH_SELECT_PATHS.some((path) =>
-    isUnder(pathname, path)
-  )
+  const { mode } = useSidebarMode()
+  // infra mode offers the workbenches, workbench mode the way back to infra
+  const showWorkbenchSelect =
+    mode === 'infra' &&
+    !HIDE_WORKBENCH_SELECT_PATHS.some((path) => isUnder(pathname, path))
 
   return (
     <HeaderSC>
@@ -78,10 +83,12 @@ export default function Header() {
           gap="small"
           flexShrink={0}
         >
+          <TemporaryCredentialHeaderChips />
           <BillingLegacyUserMessage />
           <AwaitingReviewLauncher />
           <NotificationsLauncher />
           <CommandPaletteLauncher />
+          {mode === 'workbench' && <HeaderInfraButton />}
           {showWorkbenchSelect && <HeaderWorkbenchSelect />}
           <ChatbotLauncher />
         </Flex>

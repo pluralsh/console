@@ -45,6 +45,22 @@ describe('instanceCondition', () => {
       'stopped'
     )
   })
+
+  it("flags a box needing review the daemon can't report, e.g. a workbench MCP approval", () => {
+    expect(
+      instanceCondition({
+        ...instance(DevboxInstanceStatus.Running),
+        needsReview: true,
+      })
+    ).toBe('needsYou')
+    // but not one that's no longer live
+    expect(
+      instanceCondition({
+        ...instance(DevboxInstanceStatus.Suspended),
+        needsReview: true,
+      })
+    ).toBe('suspended')
+  })
 })
 
 describe('DevboxInstanceStatusIcon', () => {

@@ -17,6 +17,9 @@ type RootQueryType {
 
   loginInfo(redirect: String): LoginInfo
 
+  "the url of your identity provider forcing you to log in again, to enter sudo mode"
+  sudoLoginInfo(redirect: String): LoginInfo
+
   invite(id: String!): Invite
 
   groups(after: String, first: Int, before: String, last: Int, q: String): GroupConnection
@@ -830,6 +833,9 @@ type RootQueryType {
 
   searchConversations(chatConnectionId: ID!, query: String): [ChatbotConversation]
 
+  "Your live devbox instances with a thread waiting on you: a permission request, question or workbench MCP approval"
+  devboxReviews(after: String, first: Int, before: String, last: Int): DevboxInstanceConnection
+
   devboxes(after: String, first: Int, before: String, last: Int, q: String, clusterId: ID, workbenchId: ID): DevboxConnection
 
   devboxAgents(workbenchId: ID!, devboxId: ID!): [DevboxAgent]
@@ -901,10 +907,56 @@ type RootQueryType {
     includeDiff: Boolean
   ): [DevboxRepositoryChanges]
 
-  "Your linked coding agent subscriptions"
+  "Your linked coding agent subscriptions and API keys"
   agentCredentials: [AgentCredential]
 
   devbox(id: ID, name: String, clusterId: ID): Devbox
+
+  "temporary credentials you can request or approve"
+  temporaryCredentials(
+    after: String
+
+    first: Int
+
+    before: String
+
+    last: Int
+
+    q: String
+
+    "only credentials usable on this cluster, none if you can't read it"
+    clusterId: ID
+
+    "only credentials you can request"
+    requestable: Boolean
+  ): TemporaryCredentialConnection
+
+  temporaryCredential(id: ID, name: String): TemporaryCredential
+
+  "a request, by id or by the external id of its approval link, visible to its requester and approvers"
+  temporaryCredentialRequest(id: ID, externalId: String): TemporaryCredentialRequest
+
+  "your own requests, or with approvable, the requests you can approve"
+  temporaryCredentialRequests(
+    after: String
+
+    first: Int
+
+    before: String
+
+    last: Int
+
+    approvable: Boolean
+
+    credentialId: ID
+
+    clusterId: ID
+
+    status: TemporaryCredentialRequestStatus
+
+    "only requests still waiting on approval or fetching, or with an unexpired credential"
+    live: Boolean
+  ): TemporaryCredentialRequestConnection
 
   aiInsight(id: ID!): AiInsight
 
@@ -992,6 +1044,9 @@ type RootMutationType {
   readNotifications: User
 
   signup(inviteId: String!, attributes: UserAttributes!): User
+
+  "exchanges the code of a sudo login (see sudoLoginInfo) for a short lived sudo token, sent in the x-plural-sudo header"
+  sudoCallback(code: String!, state: String!, redirect: String): SudoToken
 
   oauthCallback(code: String!, redirect: String, state: String): User
 
@@ -1936,6 +1991,9 @@ type RootMutationType {
 
   resumeDevboxInstance(id: ID!): DevboxInstance
 
+  "Moves an outdated instance to its box's current template revision. A running instance restarts: its processes and anything outside the home directory are lost, the home directory and threads are kept"
+  rebaseDevboxInstance(id: ID!): DevboxInstance
+
   "Marks you as viewing an instance (call about every 30s while its tab is visible), which keeps it awake and resumes it if suspended"
   pingDevboxInstance(id: ID!): DevboxInstance
 
@@ -2047,7 +2105,13 @@ type RootMutationType {
   "Switches one agent of your instance between the AI proxy and your subscription"
   setDevboxAgentBilling(instanceId: ID!, attributes: DevboxAgentBillingAttributes!): DevboxInstance
 
-  "Links (or relinks) your coding agent subscription, verifying it once with the vendor"
+  """
+  Lets (or stops) a console sign-in made inside your instance's box reach console as you, instead of egress
+  replacing it with the instance's narrow console credential.  Agents in the box can then act as you in console.
+  """
+  setDevboxConsoleSignIn(instanceId: ID!, enabled: Boolean!): DevboxInstance
+
+  "Verifies and saves your coding agent subscription or API key"
   linkAgentCredential(attributes: AgentCredentialAttributes!): AgentCredential
 
   deleteAgentCredential(id: ID!): AgentCredential
@@ -2062,6 +2126,24 @@ type RootMutationType {
   deleteDevbox(id: ID!): Devbox
 
   mintDevboxProbeToken(id: ID!): DevboxProbeToken
+
+  "creates or updates a temporary credential by name, admins only.  Updating one cancels its open requests"
+  upsertTemporaryCredential(attributes: TemporaryCredentialAttributes!): TemporaryCredential
+
+  deleteTemporaryCredential(id: ID!): TemporaryCredential
+
+  createTemporaryCredentialRequest(attributes: TemporaryCredentialRequestAttributes!): TemporaryCredentialRequest
+
+  "approves a request, needs sudo mode"
+  approveTemporaryCredentialRequest(id: ID!): TemporaryCredentialRequest
+
+  "denies a request, needs sudo mode"
+  denyTemporaryCredentialRequest(id: ID!): TemporaryCredentialRequest
+
+  cancelTemporaryCredentialRequest(id: ID!): TemporaryCredentialRequest
+
+  "activates an approved request, once, as its requester: elevates your console sessions while it lasts, and returns its jwt if it names a cluster.  Needs sudo mode"
+  fetchTemporaryCredential(id: ID!): TemporaryCredentialToken
 
   "a reusable mutation for updating rbac settings on core services"
   updateRbac(
@@ -2219,6 +2301,12 @@ type RootSubscriptionType {
 
   workbenchExecStream(activityId: ID!): WorkbenchJobExecStream
 
+  """
+  Changes to your own devbox instances, for keeping `devboxReviews` current: each comes with the instance's
+  `needsReview`, so a client refetches only when an instance starts or stops waiting on you
+  """
+  devboxReviewDelta: DevboxInstanceDelta
+
   devboxInstanceStatusDelta(id: ID, workbenchId: ID): DevboxInstanceDelta
 
   devboxThreadDelta(instanceId: ID!): DevboxThreadDelta
@@ -2302,6 +2390,196 @@ input RbacAttributes {
   writeBindings: [PolicyBindingAttributes]
 }
 
+enum TemporaryCredentialRequestStatus {
+  PENDING
+  APPROVED
+  DENIED
+  FULFILLED
+  CANCELLED
+}
+
+enum TemporaryCredentialDecision {
+  APPROVE
+  DENY
+}
+
+"A just in time kubernetes credential users can request, see TemporaryCredential in the docs"
+input TemporaryCredentialAttributes {
+  name: String!
+
+  description: String
+
+  "the group the credential's jwt carries, must be named plrl:jit:{name}"
+  groupName: String!
+
+  "how long a fetched credential lasts, eg 30m, at most the console's CONSOLE_JIT_MAX_DURATION (1h by default)"
+  duration: String!
+
+  "how many distinct approvers must approve a request, 1 by default"
+  approvalsRequired: Int
+
+  "whether an admin may approve their own request, false by default"
+  allowAdminSelfApproval: Boolean
+
+  "only clusters in this project can use this credential"
+  projectId: ID
+
+  "only clusters with all of these tags (a map of name to value) can use this credential"
+  tags: Json
+
+  "only these clusters, within the project and tags if set, can use this credential.  At least one of project, tags or clusters is required"
+  clusters: [TemporaryCredentialClusterAttributes]
+
+  "users and groups who can request this credential"
+  requestBindings: [PolicyBindingAttributes]
+
+  "users and groups who can approve requests of this credential"
+  approveBindings: [PolicyBindingAttributes]
+}
+
+input TemporaryCredentialClusterAttributes {
+  clusterId: ID!
+}
+
+input TemporaryCredentialRequestAttributes {
+  credentialId: ID!
+
+  "a cluster you need its jwt on, one the credential applies to, leave empty to only elevate your console permissions"
+  clusterId: ID
+
+  "why you need this credential, shown to approvers"
+  reason: String
+}
+
+type TemporaryCredential {
+  id: ID!
+
+  name: String!
+
+  description: String
+
+  groupName: String!
+
+  duration: String!
+
+  approvalsRequired: Int!
+
+  allowAdminSelfApproval: Boolean
+
+  "only clusters with all of these tags can use this credential"
+  tags: Map
+
+  "only clusters in this project can use this credential"
+  projectId: ID
+
+  "only clusters in this project can use this credential, shown if you can read the project"
+  project: Project
+
+  "only these clusters, within the project and tags if set, can use this credential"
+  clusters: [TemporaryCredentialCluster]
+
+  requestBindings: [PolicyBinding]
+
+  approveBindings: [PolicyBinding]
+
+  "whether you can request this credential"
+  canRequest: Boolean
+
+  "whether you can approve requests of this credential"
+  canApprove: Boolean
+
+  insertedAt: DateTime
+
+  updatedAt: DateTime
+}
+
+type TemporaryCredentialCluster {
+  id: ID!
+
+  "the cluster, if you can read it"
+  cluster: Cluster
+}
+
+type TemporaryCredentialRequest {
+  id: ID!
+
+  "the high entropy id of this request's approval link"
+  externalId: String!
+
+  reason: String
+
+  status: TemporaryCredentialRequestStatus!
+
+  groupName: String!
+
+  duration: String!
+
+  approvalsRequired: Int!
+
+  "when this request lapses if it isn't approved"
+  pendingExpiresAt: DateTime
+
+  approvedAt: DateTime
+
+  "when this approval lapses if its credential isn't fetched"
+  approvalExpiresAt: DateTime
+
+  fulfilledAt: DateTime
+
+  "when the fetched credential expires"
+  expiresAt: DateTime
+
+  "whether this request's current step has lapsed"
+  expired: Boolean!
+
+  credential: TemporaryCredential
+
+  "the cluster this request also gets a jwt on, if it names one"
+  clusterId: ID
+
+  "the cluster this request is for, if you can read it"
+  cluster: Cluster
+
+  user: User
+
+  approvals: [TemporaryCredentialApproval]
+
+  "whether you can approve or deny this request now"
+  canRespond: Boolean
+
+  insertedAt: DateTime
+
+  updatedAt: DateTime
+}
+
+type TemporaryCredentialApproval {
+  id: ID!
+  decision: TemporaryCredentialDecision!
+  user: User
+  insertedAt: DateTime
+  updatedAt: DateTime
+}
+
+"a temporary credential's jwt, only ever returned once"
+type TemporaryCredentialToken {
+  "the jwt, use it against KAS as you would your own, for requests naming a cluster"
+  token: String
+
+  expiresAt: DateTime!
+
+  request: TemporaryCredentialRequest!
+}
+
+type TemporaryCredentialConnection {
+  pageInfo: PageInfo!
+  edges: [TemporaryCredentialEdge]
+}
+
+type TemporaryCredentialRequestConnection {
+  pageInfo: PageInfo!
+  edges: [TemporaryCredentialRequestEdge]
+}
+
 enum DevboxStatus {
   PENDING
   READY
@@ -2315,6 +2593,7 @@ enum DevboxAgentType {
   OPENCODE
   GEMINI
   PI
+  AGY
 }
 
 enum DevboxProbeStatus {
@@ -2397,15 +2676,29 @@ enum DevboxAutonomy {
   FULL
 }
 
+enum DevboxUpdateMode {
+  ON_RESUME
+  MANUAL
+  ON_IDLE
+}
+
+enum DevboxRebaseState {
+  IN_PROGRESS
+  SUCCEEDED
+  FAILED
+}
+
 enum AgentCredentialProvider {
   CLAUDE
   CODEX
+  AGY
 }
 
 enum AgentCredentialKind {
   CLAUDE_OAUTH_TOKEN
   CODEX_CHATGPT_AUTH
   CODEX_ACCESS_TOKEN
+  GEMINI_API_KEY
 }
 
 enum AgentCredentialStatus {
@@ -2418,8 +2711,11 @@ enum DevboxBillingMode {
   "billed through the Plural AI proxy against the workbench budget"
   PROXY
 
-  "billed to the instance owner's linked subscription"
+  "billed to the instance owner's personal account"
   SUBSCRIPTION
+
+  "billed directly to the owner's Gemini API key"
+  API_KEY
 }
 
 enum DevboxThreadStage {
@@ -2448,6 +2744,7 @@ enum DevboxStreamKind {
   TERMINAL
   VNC
   PREVIEW
+  AGY_LOGIN
 }
 
 enum DevboxSnippetFormat {
@@ -2532,6 +2829,21 @@ input DevboxAttributes {
 
   "the golden template revision instances boot from"
   templateRevision: String
+
+  "the number of the template revision, which instances report as theirs"
+  revision: Int
+
+  "the runtime sidecar image, pinned by digest, that delivers devbox-daemon"
+  runtimeImage: String
+
+  "the devbox-daemon version of the runtime image"
+  daemonVersion: String
+
+  "how instances move to a new template revision"
+  updateMode: DevboxUpdateMode
+
+  "seconds after a revision becomes current that instances still behind it are restarted, even in use"
+  updateForceAfter: Int
 
   status: DevboxStatus
 
@@ -2726,6 +3038,9 @@ input DevboxHeartbeatAttributes {
   status: DevboxStatus
   resolvedImage: String
   templateRevision: String
+  revision: Int
+  runtimeImage: String
+  daemonVersion: String
   conditions: [DevboxConditionAttributes]
 }
 
@@ -2775,12 +3090,12 @@ input DevboxAgentBillingAttributes {
 input AgentCredentialAttributes {
   kind: AgentCredentialKind!
 
-  "the setup-token, auth.json contents or access token, write-only"
+  "the setup token, auth.json contents, access token or Gemini API key, write-only"
   secret: String!
 
   label: String
 
-  "when the access token expires, for expiry warnings"
+  "when to warn about expiration and stop delivering a Gemini API key"
   expiresAt: DateTime
 
   "bill new instances' agents of this provider to it by default"
@@ -2865,6 +3180,21 @@ type Devbox {
 
   templateRevision: String
 
+  "the number of the template revision new instances start from"
+  revision: Int
+
+  "the runtime sidecar image, pinned by digest, that delivers devbox-daemon"
+  runtimeImage: String
+
+  "the devbox-daemon version new and updated instances run"
+  daemonVersion: String
+
+  "on_resume moves an outdated instance to the current revision when it is next resumed, on_idle also once it's idle; the devbox-gateway applies it"
+  updateMode: DevboxUpdateMode
+
+  "seconds after a revision becomes current that the gateway restarts instances still behind it, even in use; unset never forces"
+  updateForceAfter: Int
+
   status: DevboxStatus
 
   resources: Map
@@ -2902,6 +3232,9 @@ type Devbox {
 
   "the box's workload identity issuer and how to trust it from cloud accounts"
   workloadIdentity: DevboxWorkloadIdentity
+
+  "how many live instances are behind the box's current template revision"
+  outdatedInstances: Int
 
   insertedAt: DateTime
 
@@ -3080,11 +3413,40 @@ type DevboxInstance {
 
   imageDigest: String
 
+  "the devbox-daemon version the instance runs"
+  daemonVersion: String
+
+  "whether the box has a newer template revision (a new image or daemon) than the instance runs"
+  outdated: Boolean
+
+  "the outcome of the last update to another template revision"
+  rebaseState: DevboxRebaseState
+
+  "why the last update failed; the instance was returned to the revision it had"
+  rebaseError: String
+
+  "the revision the last update was to"
+  rebaseRevision: String
+
+  lastRebasedAt: DateTime
+
+  "when the runner's forced update (forceAfter) will restart this instance; its processes and anything outside the home directory are lost"
+  updateDeadlineAt: DateTime
+
   "filesystem if the box's template changed since the snapshot, so the instance cold-boots"
   restoreFidelity: DevboxSnapshotFidelity
 
   "requires_action if any thread needs you"
   foregroundState: DevboxForegroundState
+
+  "whether a thread is waiting on a person: a permission request or question, or a workbench MCP approval"
+  needsReview: Boolean
+
+  "whether the owner lets a console sign-in made inside the box reach console as themselves"
+  consoleSignIn: Boolean
+
+  "the agent run (e.g. a workbench job's) that started this instance, if one did"
+  agentRunId: ID
 
   runningThreads: Int
 
@@ -3132,6 +3494,9 @@ type DevboxInstance {
   mcpTools: [DevboxMcpTool]
 
   workbench: Workbench
+
+  "pull requests the instance's agents opened"
+  pullRequests: [PullRequest]
 
   devbox: Devbox
 
@@ -3182,7 +3547,7 @@ type DevboxAgentConnection {
 
   capabilities: Map
 
-  "proxy or subscription"
+  "proxy, subscription or api_key"
   billing: String
 }
 
@@ -3306,7 +3671,7 @@ type DevboxFileChange {
   diffTruncated: Boolean
 }
 
-"A linked coding agent subscription.  The secret is write-only and never returned."
+"A linked coding agent subscription or API key. The secret is write-only."
 type AgentCredential {
   id: ID!
   provider: AgentCredentialProvider!
@@ -5222,6 +5587,9 @@ input WorkbenchJobAttributes {
 
   "files to attach to the prompt, which are uploaded to the workbench filesystem"
   attachments: [Upload]
+
+  "the id of a live temporary credential request of yours to run this job under, with its group's console access (and kubernetes access on its cluster) until it ends"
+  elevationId: ID
 }
 
 input WorkbenchJobModesAttributes {
@@ -21453,6 +21821,9 @@ type Group {
   "automatically adds all users in the system to this group"
   global: Boolean
 
+  "a temporary credential's group (named plrl:jit:*), which never has members and is only carried by that credential's jwt"
+  jit: Boolean
+
   "number of users in this group"
   memberCount: Int
 
@@ -21486,6 +21857,12 @@ type RoleBinding {
   group: Group
   insertedAt: DateTime
   updatedAt: DateTime
+}
+
+"proof of a recent re-login, sent in the x-plural-sudo header to perform sensitive actions"
+type SudoToken {
+  token: String!
+  expiresAt: DateTime!
 }
 
 type LoginInfo {
@@ -22341,5 +22718,15 @@ type DevboxInstanceEdge {
 
 type DevboxEdge {
   node: Devbox
+  cursor: String
+}
+
+type TemporaryCredentialRequestEdge {
+  node: TemporaryCredentialRequest
+  cursor: String
+}
+
+type TemporaryCredentialEdge {
+  node: TemporaryCredential
   cursor: String
 }

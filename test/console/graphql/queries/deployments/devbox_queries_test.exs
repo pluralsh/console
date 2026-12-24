@@ -49,6 +49,55 @@ defmodule Console.GraphQl.Deployments.DevboxQueriesTest do
     end
   end
 
+  describe "devboxReviews" do
+    test "it lists only your own live instances with a thread waiting on you" do
+      user = insert(:user)
+      wb = insert(:workbench, read_bindings: [%{user_id: user.id}])
+      asking = insert(:devbox_instance, user: user, workbench: wb, foreground_state: :requires_action)
+      thread_asks = insert(:devbox_instance, user: user, workbench: wb)
+      insert(:devbox_instance_session, instance: thread_asks, foreground_state: :requires_action)
+      approval = insert(:devbox_instance, user: user, workbench: wb)
+      insert(:devbox_instance_session, instance: approval, mcp_approval_pending: true)
+
+      # nothing waiting, or the thread waiting is gone
+      idle = insert(:devbox_instance, user: user, workbench: wb)
+      insert(:devbox_instance_session, instance: idle, foreground_state: :running)
+      closed = insert(:devbox_instance, user: user, workbench: wb)
+      insert(:devbox_instance_session, instance: closed, status: :closed, foreground_state: :requires_action)
+      # ended, or someone else's
+      insert(:devbox_instance, user: user, workbench: wb, status: :completed, foreground_state: :requires_action)
+      theirs = insert(:devbox_instance, workbench: wb, foreground_state: :requires_action)
+      insert(:devbox_instance_session, instance: theirs, mcp_approval_pending: true)
+
+      {:ok, %{data: %{"devboxReviews" => found}}} = run_query("""
+        query { devboxReviews(first: 10) { edges { node { id needsReview workbench { id } } } } }
+      """, %{}, %{current_user: user})
+
+      found = from_connection(found)
+      assert ids_equal(found, [asking, thread_asks, approval])
+      assert Enum.all?(found, & &1["needsReview"] && &1["workbench"]["id"] == wb.id)
+    end
+
+    test "the query probes the owner index, and each instance's threads by theirs" do
+      user = insert(:user)
+      query =
+        Console.Schema.DevboxInstance.for_user(user.id)
+        |> Console.Schema.DevboxInstance.live()
+        |> Console.Schema.DevboxInstance.needing_review()
+
+      {sql, params} = Console.Repo.to_sql(:all, query)
+      # tables this small are cheaper to scan, so only rule that out to see what the planner can use
+      Console.Repo.query!("SET LOCAL enable_seqscan = off")
+      plan =
+        Console.Repo.query!("EXPLAIN #{sql}", params).rows
+        |> Enum.map_join("\n", &hd/1)
+
+      assert plan =~ "devbox_instances_user_id_index"
+      # any index leading with instance_id serves it; the planner picks between them
+      assert plan =~ ~r/Index (Only )?Scan using \S+ on devbox_instance_sessions \S+[^\n]*\n\s+Index Cond: \(instance_id = /
+    end
+  end
+
   describe "devboxInstance" do
     test "workbench readers can read an instance with its threads and pending interactions" do
       user = insert(:user)
@@ -172,6 +221,47 @@ defmodule Console.GraphQl.Deployments.DevboxQueriesTest do
   end
 
   describe "workbench devbox fields" do
+    test "only the owner can see a personal Antigravity box and its pending interactions" do
+      owner = insert(:user)
+      reader = insert(:user)
+      wb = insert(:workbench,
+        read_bindings: [%{user_id: owner.id}, %{user_id: reader.id}],
+        configuration: %Console.Schema.Workbench.Configuration{
+          devbox: %Console.Schema.Workbench.Configuration.Devbox{allow_subscription_credentials: true}
+        })
+      shared = insert(:devbox_instance, workbench: wb, agent_billing: %{"agy" => %{"billing" => "proxy"}})
+      pending = insert(:devbox_instance_interaction, instance: shared)
+      private = for mode <- ["api_key", "subscription"] do
+        inst = insert(:devbox_instance, workbench: wb, user: owner, agent_billing: %{"agy" => %{"billing" => mode}})
+        thread = insert(:devbox_instance_session, instance: inst, agent: :agy)
+        insert(:devbox_instance_interaction, instance: inst, session: thread)
+        inst
+      end
+
+      query = """
+        query Workbench($id: ID!) {
+          workbench(id: $id) {
+            devboxInstances(first: 5) { edges { node { id threads { id } } } }
+            devboxInbox { id }
+          }
+        }
+      """
+      assert {:ok, %{data: %{"workbench" => own}}} = run_query(query, %{"id" => wb.id}, %{current_user: owner})
+      assert from_connection(own["devboxInstances"]) |> ids_equal([shared | private])
+      assert length(own["devboxInbox"]) == 3
+
+      for actor <- [reader, admin_user()] do
+        assert {:ok, %{data: %{"workbench" => other}}} = run_query(query, %{"id" => wb.id}, %{current_user: actor})
+        assert from_connection(other["devboxInstances"]) |> ids_equal([shared])
+        assert other["devboxInbox"] == [%{"id" => pending.id}]
+        for inst <- private do
+          assert {:ok, %{errors: [_ | _]}} = run_query("""
+            query Instance($id: ID!) { devboxInstance(id: $id) { id threads { id } interactions { id } } }
+          """, %{"id" => inst.id}, %{current_user: actor})
+        end
+      end
+    end
+
     test "it lists a workbench's devboxes, instances, snapshots and inbox" do
       user = insert(:user)
       wb = insert(:workbench, read_bindings: [%{user_id: user.id}])
@@ -201,6 +291,70 @@ defmodule Console.GraphQl.Deployments.DevboxQueriesTest do
       assert from_connection(found["devboxSnapshots"]) |> ids_equal([snapshot])
       assert [%{"id" => pid}] = found["devboxInbox"]
       assert pid == pending.id
+    end
+
+    test "it says which instances need review" do
+      user = insert(:user)
+      wb = insert(:workbench, read_bindings: [%{user_id: user.id}])
+      # the daemon reports a permission request or question as the box's foreground state
+      asked = insert(:devbox_instance, workbench: wb, foreground_state: :requires_action)
+      # a workbench MCP approval only console knows of, on one of the box's threads
+      approval = insert(:devbox_instance, workbench: wb)
+      insert(:devbox_instance_session, instance: approval, mcp_approval_pending: true)
+      # running, or an approval on a closed thread, doesn't
+      running = insert(:devbox_instance, workbench: wb, foreground_state: :running)
+      insert(:devbox_instance_session, instance: running, foreground_state: :running)
+      closed = insert(:devbox_instance, workbench: wb)
+      insert(:devbox_instance_session, instance: closed, mcp_approval_pending: true, status: :closed)
+
+      {:ok, %{data: %{"workbench" => found}}} = run_query("""
+        query Workbench($id: ID!) {
+          workbench(id: $id) {
+            devboxInstances(first: 10) { edges { node { id needsReview } } }
+          }
+        }
+      """, %{"id" => wb.id}, %{current_user: user})
+
+      by_id = from_connection(found["devboxInstances"]) |> Map.new(& {&1["id"], &1["needsReview"]})
+      assert by_id == %{asked.id => true, approval.id => true, running.id => false, closed.id => false}
+    end
+
+    test "it says which agent run started an instance" do
+      user = insert(:user)
+      wb = insert(:workbench, read_bindings: [%{user_id: user.id}])
+      run_id = Ecto.UUID.generate()
+      managed = insert(:devbox_instance, workbench: wb, managed_run_id: run_id)
+      started = insert(:devbox_instance, workbench: wb)
+
+      {:ok, %{data: %{"workbench" => found}}} = run_query("""
+        query Workbench($id: ID!) {
+          workbench(id: $id) {
+            devboxInstances(first: 10) { edges { node { id agentRunId } } }
+          }
+        }
+      """, %{"id" => wb.id}, %{current_user: user})
+
+      by_id = from_connection(found["devboxInstances"]) |> Map.new(& {&1["id"], &1["agentRunId"]})
+      assert by_id == %{managed.id => run_id, started.id => nil}
+    end
+
+    test "it sideloads each instance's pull requests" do
+      user = insert(:user)
+      wb = insert(:workbench, read_bindings: [%{user_id: user.id}])
+      with_pr = insert(:devbox_instance, workbench: wb)
+      pr = insert(:pull_request, devbox_instance: with_pr)
+      without = insert(:devbox_instance, workbench: wb)
+
+      {:ok, %{data: %{"workbench" => found}}} = run_query("""
+        query Workbench($id: ID!) {
+          workbench(id: $id) {
+            devboxInstances(first: 10) { edges { node { id pullRequests { id } } } }
+          }
+        }
+      """, %{"id" => wb.id}, %{current_user: user})
+
+      by_id = from_connection(found["devboxInstances"]) |> Map.new(& {&1["id"], &1["pullRequests"]})
+      assert by_id == %{with_pr.id => [%{"id" => pr.id}], without.id => []}
     end
 
     test "it hides ended instances unless asked for them" do

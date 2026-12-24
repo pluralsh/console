@@ -25,12 +25,18 @@ const (
 	DevboxImageFlavorLabel = "sh.plural.devbox/flavor"
 	// DevboxImageContractV1 is the only contract version this operator understands.
 	DevboxImageContractV1 = "v1"
+	// DevboxRuntimeContractLabel is the runtime image label carrying its contract version.
+	DevboxRuntimeContractLabel = "sh.plural.devbox/runtime-contract"
+	// DevboxRuntimeContractV1 is the only runtime contract version this operator understands.
+	DevboxRuntimeContractV1 = "v1"
+	// DevboxDefaultShell runs the devbox container's startup command when spec.runtime.shell is unset.
+	DevboxDefaultShell = "/bin/sh"
 )
 
 const (
 	DevboxImageResolvedConditionType    ConditionType = "ImageResolved"
 	DevboxImageContractConditionType    ConditionType = "ImageContract"
-	DevboxImageOutdatedConditionType    ConditionType = "ImageOutdated"
+	DevboxRuntimeResolvedConditionType  ConditionType = "RuntimeResolved"
 	DevboxWorkerPoolReadyConditionType  ConditionType = "WorkerPoolReady"
 	DevboxTemplateReadyConditionType    ConditionType = "TemplateReady"
 	DevboxAgentProbeConditionType       ConditionType = "AgentProbe"
@@ -46,8 +52,6 @@ const (
 
 const (
 	DevboxImageContractViolatedReason ConditionReason = "ContractViolated"
-	DevboxImageOutdatedReason         ConditionReason = "Outdated"
-	DevboxImageCurrentReason          ConditionReason = "Current"
 	DevboxPendingReason               ConditionReason = "Pending"
 	DevboxFailedReason                ConditionReason = "Failed"
 	DevboxAgentMissingReason          ConditionReason = "AgentMissing"
@@ -58,7 +62,7 @@ const (
 )
 
 // DevboxAgentType is a coding-agent harness a devbox can run (section 4.2a).
-// +kubebuilder:validation:Enum=claude;codex;opencode;gemini;pi
+// +kubebuilder:validation:Enum=claude;codex;opencode;gemini;pi;agy
 type DevboxAgentType string
 
 const (
@@ -67,6 +71,7 @@ const (
 	DevboxAgentOpencode DevboxAgentType = "opencode"
 	DevboxAgentGemini   DevboxAgentType = "gemini"
 	DevboxAgentPi       DevboxAgentType = "pi"
+	DevboxAgentAgy      DevboxAgentType = "agy"
 )
 
 // DevboxImageUpdateMode controls whether the operator re-resolves spec.image.
@@ -78,6 +83,20 @@ const (
 	DevboxImageUpdatePinned DevboxImageUpdateMode = "pinned"
 	// DevboxImageUpdatePoll re-resolves the tag every interval and rolls a new revision when the digest changes.
 	DevboxImageUpdatePoll DevboxImageUpdateMode = "poll"
+)
+
+// DevboxInstanceUpdateMode controls how existing instances move to a new template revision.
+// +kubebuilder:validation:Enum=onResume;onIdle;manual
+type DevboxInstanceUpdateMode string
+
+const (
+	// DevboxInstanceUpdateOnResume moves a suspended instance to the current revision when it is next resumed.
+	DevboxInstanceUpdateOnResume DevboxInstanceUpdateMode = "onResume"
+	// DevboxInstanceUpdateOnIdle does what onResume does, and also moves a running instance once its daemon reports
+	// it idle (nobody viewing it, no agent working).
+	DevboxInstanceUpdateOnIdle DevboxInstanceUpdateMode = "onIdle"
+	// DevboxInstanceUpdateManual leaves instances on their revision until a user or admin updates them.
+	DevboxInstanceUpdateManual DevboxInstanceUpdateMode = "manual"
 )
 
 // DevboxSandboxClass is the Substrate sandbox class backing the runner's WorkerPool.
@@ -121,12 +140,25 @@ type DevboxRunnerSpec struct {
 	// +kubebuilder:validation:Optional
 	Name *string `json:"name,omitempty"`
 
-	// Image is the devbox image. Defaults to ghcr.io/pluralsh/devbox-fat at the operator's version;
-	// ghcr.io/pluralsh/devbox-minimal is the lean alternative. Custom images must meet the image
-	// contract (sh.plural.devbox/contract=v1 label, devbox-daemon entrypoint, UID 1000) and are
-	// normally built FROM one of these.
+	// Image is the devbox environment image: the distribution, tools and browser an instance runs with. Defaults
+	// to ghcr.io/pluralsh/devbox-fat at the operator's version; ghcr.io/pluralsh/devbox-minimal is the lean
+	// alternative. devbox-daemon and the agents are not taken from this image: the operator delivers them through
+	// the runtime sidecar (see spec.runtime). Custom images must meet the requirements at
+	// https://docs.plural.sh/plural-features/workbenches/devboxes/environment-images (glibc 2.28 or newer, the
+	// sh.plural.devbox/contract=v1 label, UID 1000, a POSIX shell at spec.runtime.shell).
 	// +kubebuilder:validation:Optional
 	Image *string `json:"image,omitempty"`
+
+	// Runtime configures how the operator's devbox-daemon runs next to the environment image.
+	// +kubebuilder:validation:Optional
+	Runtime *DevboxRuntime `json:"runtime,omitempty"`
+
+	// InstanceUpdatePolicy controls how existing instances move to a new template revision, which a new
+	// environment image digest, a new daemon (an operator upgrade) or a template change rolls. Updating
+	// restarts the instance's processes and resets its root filesystem to the image; the home directory
+	// and agent threads are kept.
+	// +kubebuilder:validation:Optional
+	InstanceUpdatePolicy *DevboxInstanceUpdatePolicy `json:"instanceUpdatePolicy,omitempty"`
 
 	// ImageUpdatePolicy controls re-resolution of spec.image. Defaults to pinned for digest
 	// references and to poll every hour for tag references.
@@ -141,7 +173,7 @@ type DevboxRunnerSpec struct {
 	// Agents are the coding-agent harnesses this devbox supports. Exactly one must be the default.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:MaxItems=5
+	// +kubebuilder:validation:MaxItems=6
 	// +listType=map
 	// +listMapKey=type
 	// +kubebuilder:validation:XValidation:rule="self.filter(a, has(a.default) && a.default).size() == 1",message="exactly one agent must be marked default"
@@ -304,6 +336,33 @@ type DevboxSubstrate struct {
 	CASignerName *string `json:"caSignerName,omitempty"`
 }
 
+// DevboxRuntime configures the plural-runtime sidecar. The runtime image is not configurable here: it is
+// ghcr.io/pluralsh/devbox-runtime-core at the operator's version (through the operator's registry mirror
+// settings), so every operator upgrade delivers its daemon and agents to every runner. Each instance gets the
+// agents of spec.agents (and Playwright MCP with the browser enabled) installed into its home.
+type DevboxRuntime struct {
+	// Shell is the absolute path of a POSIX shell in the environment image. The devbox container starts with
+	// it, waits for the runtime sidecar to install devbox-daemon and the agents into the home volume and then
+	// execs the daemon, and the agents' launchers run with it. Defaults to /bin/sh.
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Pattern=`^/[^\s]+$`
+	Shell *string `json:"shell,omitempty"`
+}
+
+type DevboxInstanceUpdatePolicy struct {
+	// Mode is onResume (default), onIdle or manual. The devbox-gateway applies it on its own; an instance's owner
+	// can also update it from Plural in every mode.
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:default=onResume
+	Mode *DevboxInstanceUpdateMode `json:"mode,omitempty"`
+
+	// ForceAfter is how long after a revision becomes the runner's current one the gateway restarts instances
+	// still behind it, even while they're in use, whatever the mode. Until then their users see when it will
+	// happen. Unset never forces an update. Meant for security fixes: set it for the release that carries one.
+	// +kubebuilder:validation:Optional
+	ForceAfter *metav1.Duration `json:"forceAfter,omitempty"`
+}
+
 type DevboxImageUpdatePolicy struct {
 	// Mode is pinned or poll.
 	// +kubebuilder:validation:Optional
@@ -395,10 +454,20 @@ func (s *DevboxRunnerSpec) GoldenBootTimeout() time.Duration {
 	return min(d, DevboxMaxBootstrapTimeout)
 }
 
+// AgentTypes are the types of spec.agents, which the runtime sidecar installs.
+func (s *DevboxRunnerSpec) AgentTypes() []DevboxAgentType {
+	types := make([]DevboxAgentType, len(s.Agents))
+	for i, a := range s.Agents {
+		types[i] = a.Type
+	}
+	return types
+}
+
 // HasGoldenBootWork reports whether the golden boot clones, installs or runs anything.
 func (s *DevboxRunnerSpec) HasGoldenBootWork() bool {
 	return len(s.EffectiveRepositories()) > 0 || (s.BootstrapScript != nil && *s.BootstrapScript != "") ||
-		(s.Mise != nil && s.Mise.Config != nil && *s.Mise.Config != "")
+		(s.Mise != nil && s.Mise.Config != nil && *s.Mise.Config != "") ||
+		slices.ContainsFunc(s.Agents, func(a DevboxAgent) bool { return a.Type == DevboxAgentAgy })
 }
 
 // EffectiveRepositories are the repositories the golden boot clones: spec.repositories, then every
@@ -1202,7 +1271,19 @@ type DevboxRunnerStatus struct {
 	// +kubebuilder:validation:Optional
 	ImageResolvedAt *metav1.Time `json:"imageResolvedAt,omitempty"`
 
-	// DaemonVersion is the devbox-daemon version from the resolved image's labels.
+	// ResolvedRuntime is the runtime image pinned by digest.
+	// +kubebuilder:validation:Optional
+	ResolvedRuntime *string `json:"resolvedRuntime,omitempty"`
+
+	// ResolvedRuntimeFrom is the image reference ResolvedRuntime was resolved from.
+	// +kubebuilder:validation:Optional
+	ResolvedRuntimeFrom *string `json:"resolvedRuntimeFrom,omitempty"`
+
+	// RuntimeResolvedAt is when the runtime image was last resolved.
+	// +kubebuilder:validation:Optional
+	RuntimeResolvedAt *metav1.Time `json:"runtimeResolvedAt,omitempty"`
+
+	// DaemonVersion is the devbox-daemon version from the resolved runtime image's labels.
 	// +kubebuilder:validation:Optional
 	DaemonVersion *string `json:"daemonVersion,omitempty"`
 
@@ -1261,18 +1342,49 @@ type DevboxRevision struct {
 	// Name is the ActorTemplate name.
 	Name string `json:"name"`
 	// Hash of the inputs that produced this revision.
-	Hash  string              `json:"hash"`
-	Image string              `json:"image"`
-	Phase DevboxRevisionPhase `json:"phase"`
+	Hash  string `json:"hash"`
+	Image string `json:"image"`
+	// Runtime is the runtime image of the revision. Empty for revisions from before the runtime sidecar,
+	// whose daemon is the one baked into Image.
+	// +kubebuilder:validation:Optional
+	Runtime *string `json:"runtime,omitempty"`
+	// DaemonVersion is the devbox-daemon version of Runtime.
+	// +kubebuilder:validation:Optional
+	DaemonVersion *string             `json:"daemonVersion,omitempty"`
+	Phase         DevboxRevisionPhase `json:"phase"`
 	// +kubebuilder:validation:Optional
 	GoldenTag *string `json:"goldenTag,omitempty"`
+	// AgyAdapterPin records the Antigravity installation in this revision's golden home.
+	// Unset means the runner did not declare agy. An empty string uses the image default.
+	// +kubebuilder:validation:Optional
+	AgyAdapterPin *string `json:"agyAdapterPin,omitempty"`
 	// HomeStorage is where this revision's template keeps /home/dev; unset means Snapshot.
 	// +kubebuilder:validation:Optional
 	HomeStorage *DevboxHomeStorage `json:"homeStorage,omitempty"`
+	// HomeStorageClass is the StorageClass of an external home, the runner's for every revision, so instances
+	// can move between revisions that keep the same class and size. Unset on revisions from before that, which
+	// each had their own class.
+	// +kubebuilder:validation:Optional
+	HomeStorageClass *string `json:"homeStorageClass,omitempty"`
+	// HomeSize is the capacity of an external home.
+	// +kubebuilder:validation:Optional
+	HomeSize *resource.Quantity `json:"homeSize,omitempty"`
+	// Agents are the agents of spec.agents this revision's runtime sidecar installs. An instance only moves to a
+	// revision that still has the agents it was created with. Unset on revisions from before that.
+	// +kubebuilder:validation:Optional
+	Agents []DevboxAgentType `json:"agents,omitempty"`
+	// HomeSeed is the seed the golden boot's external home is captured into, which new instances' homes are cloned
+	// from.
+	// +kubebuilder:validation:Optional
+	HomeSeed *string `json:"homeSeed,omitempty"`
 	// +kubebuilder:validation:Optional
 	Message *string `json:"message,omitempty"`
 	// +kubebuilder:validation:Optional
 	CreatedAt *metav1.Time `json:"createdAt,omitempty"`
+	// ReadyAt is when the revision passed its probe and became ready to serve, which spec.instanceUpdatePolicy's
+	// forceAfter counts from.
+	// +kubebuilder:validation:Optional
+	ReadyAt *metav1.Time `json:"readyAt,omitempty"`
 }
 
 type DevboxAgentStatus struct {
@@ -1356,6 +1468,22 @@ func (in *DevboxRunner) UpdateMode(image string) DevboxImageUpdateMode {
 		return DevboxImageUpdatePinned
 	}
 	return DevboxImageUpdatePoll
+}
+
+// InstanceUpdateMode is spec.instanceUpdatePolicy.mode, onResume when unset.
+func (in *DevboxRunner) InstanceUpdateMode() DevboxInstanceUpdateMode {
+	if p := in.Spec.InstanceUpdatePolicy; p != nil && p.Mode != nil {
+		return *p.Mode
+	}
+	return DevboxInstanceUpdateOnResume
+}
+
+// RuntimeShell is spec.runtime.shell, /bin/sh when unset.
+func (in *DevboxRunner) RuntimeShell() string {
+	if r := in.Spec.Runtime; r != nil && r.Shell != nil {
+		return *r.Shell
+	}
+	return DevboxDefaultShell
 }
 
 // RevisionByNumber returns the status entry for a revision, or nil.

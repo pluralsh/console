@@ -17,7 +17,7 @@ The agent host exposes only what's under `/ext`:
 - service and stack tarballs, and Terraform state for stacks
 - KAS agent tunnels (`/ext/kas`) and devbox gateway tunnels (`/ext/devbox`)
 - the AI proxy (`/ext/ai`) and observability ingest and query (`/ext/v1/ingest`, `/ext/v1/query`), when they're enabled
-- the workbench MCP (`/ext/mcp/workbench`) that workbench coding agents and devboxes call. It's also still served at `/mcp/workbench` on the admin host, so URLs already handed out keep working.
+- the workbench MCP that workbench coding agents and devboxes call, scoped to the resource calling it: `/ext/mcp/workbench/agent-runs/<run-id>` for an agent run and `/ext/mcp/workbench/devboxes/<instance-id>` for a devbox. Each serves only that resource's workbench, only to that run's user or that instance's own token, and only while the run or instance is live. The agent host doesn't serve a workbench to user tokens by its id. That form, `/mcp/workbench/<workbench-id>`, stays on the admin host, for MCP clients you connect yourself.
 - incoming webhooks, such as those from your source control provider
 
 ## Why split them

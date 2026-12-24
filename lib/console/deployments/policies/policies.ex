@@ -152,6 +152,13 @@ defmodule Console.Deployments.Policies do
   def can?(%User{} = user, %DevboxInstanceInteraction{} = interaction, :respond) do
     with :pass <- can?(user, interaction, :read), do: managed_mutation(user, interaction.instance_id, interaction)
   end
+  # Keep the managed-run checks above, and enforce personal billing before the general admin grant.
+  def can?(%User{roles: %{admin: true}} = user, %DevboxInstance{} = inst, _) do
+    with :ok <- Console.Devboxes.Billing.check_personal_access(inst, user), do: :pass
+  end
+  def can?(%User{roles: %{admin: true}} = user, %type{} = resource, action)
+      when type in [DevboxInstanceSession, DevboxInstanceInteraction],
+      do: can?(user, Repo.preload(resource, :instance).instance, action)
   def can?(user, %struct{} = res, :delete)
     when struct in [Devbox, DevboxInstanceSession, DevboxInstanceInteraction, DevboxSnapshot, WorkbenchDevbox],
     do: can?(user, res, :write)
@@ -283,8 +290,9 @@ defmodule Console.Deployments.Policies do
   end
 
   defp ordinary_instance_action(%User{id: uid}, %{user_id: uid}, :cancel), do: :pass
-  defp ordinary_instance_action(user, inst, :cancel), do: ordinary_instance_action(user, inst, :write)
-  defp ordinary_instance_action(%User{roles: %{admin: true}}, _, :write), do: :pass
+  # Workbench writers can stop a private box without opening it.
+  defp ordinary_instance_action(user, inst, :cancel), do: can?(user, Repo.preload(inst, :workbench).workbench, :write)
+  defp ordinary_instance_action(%User{roles: %{admin: true}} = user, inst, :write), do: can?(user, inst, :read)
   defp ordinary_instance_action(user, inst, :write), do: rbac(inst, user, :write)
   defp ordinary_instance_action(user, inst, _), do: can?(user, inst, :read)
 

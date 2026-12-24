@@ -46,6 +46,36 @@ tests:
             - --anchor-template=/etc/devbox-block/anchor.yaml
             - --detach-delay=10m
 
+  - it: lets the devbox-gateway call the controller with devboxes, to claim and seed homes
+    template: templates/block.yaml
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      devboxes.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --allowed-clients=spiffe://cluster.local/ns/ate-system/sa/ate-api-server,spiffe://cluster.local/ns/plrl-deploy-operator/sa/devbox-gateway
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --seed-clients=spiffe://cluster.local/ns/plrl-deploy-operator/sa/devbox-gateway
+
+  - it: admits the devbox-gateway's namespace to the controller with devboxes
+    template: templates/networkpolicies.yaml
+    documentSelector:
+      path: metadata.name
+      value: devbox-block-controller
+    set:
+      devboxes.enabled: true
+    asserts:
+      - contains:
+          path: spec.ingress[0].from
+          content:
+            namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: plrl-deploy-operator
+
   - it: gives the driver's pods probes, requests and limits, and their own labels and annotations
     template: templates/block.yaml
     documentSelector:

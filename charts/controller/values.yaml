@@ -137,6 +137,7 @@ rbac:
     - servicecontexts
     - servicedeployments
     - stackdefinitions
+    - temporarycredentials
     - upgradeplancallouts
     - workbenchcrons
     - workbenches

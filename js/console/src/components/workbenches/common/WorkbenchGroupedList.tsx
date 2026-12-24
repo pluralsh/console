@@ -76,7 +76,7 @@ export function WorkbenchGroupedList<K extends string>({
         const isCollapsed = !!collapsed[group.key]
 
         return (
-          <GroupSC key={group.key}>
+          <ListGroupSC key={group.key}>
             <ListGroupHeader
               group={group}
               collapsed={isCollapsed}
@@ -88,7 +88,7 @@ export function WorkbenchGroupedList<K extends string>({
               }
             />
             {!isCollapsed && renderGroup(group, scrollEl)}
-          </GroupSC>
+          </ListGroupSC>
         )
       })}
     </ListSC>
@@ -285,12 +285,17 @@ const ListSC = styled.div<{ $fill: boolean }>(({ $fill }) => ({
       }),
 }))
 
-// the sticky header's containing block, so the next group pushes it out
-const GroupSC = styled.div({
+// A group: its sticky header's containing block, so the next group pushes the
+// header out, spaced from the next so its last row doesn't butt against it, by
+// the same gap as between its header and first row (GroupHeaderSC's margin), so
+// a highlighted row sits evenly between them. A margin rather than padding, so
+// the header leaves before the gap does.
+export const ListGroupSC = styled.div(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
   flexShrink: 0,
-})
+  marginBottom: theme.spacing.xxsmall,
+}))
 
 // tinted with its status color, but opaque, so the rows scroll under it unseen.
 // Light mode's zero fill is white on a near-white page, so it steps up there.
@@ -311,6 +316,9 @@ const GroupHeaderSC = styled.button<{ $color: IconColor }>(
       gap: theme.spacing.small,
       height: 36,
       flexShrink: 0,
+      // a button sizes to its content, even in a block
+      width: '100%',
+      boxSizing: 'border-box',
       marginBottom: theme.spacing.xxsmall,
       padding: `0 ${theme.spacing.medium}`,
       color: theme.colors.text,
@@ -356,7 +364,6 @@ const ViewMoreSC = styled.button(({ theme }) => ({
   gap: theme.spacing.small,
   height: 36,
   flexShrink: 0,
-  marginBottom: theme.spacing.small,
   padding: `0 ${theme.spacing.medium}`,
   borderRadius: theme.borderRadiuses.large,
   color: theme.colors['text-light'],
@@ -379,8 +386,9 @@ export const GroupRowSC = styled.div(({ theme }) => ({
   height: GROUP_ROW_HEIGHT,
   padding: `0 ${theme.spacing.medium}`,
   borderRadius: theme.borderRadiuses.large,
-  // the row's own target, not a link or chip in it
-  '&:has(> a:hover)': { backgroundColor: theme.colors['fill-zero-hover'] },
+  // anywhere on the row, chips included, so the hover never flickers off as
+  // the pointer crosses them
+  '&:hover': { backgroundColor: theme.colors['fill-zero-hover'] },
 }))
 
 const rowTargetStyles = (theme: DefaultTheme) =>
@@ -408,8 +416,13 @@ export const GroupRowTitleSC = styled.span(({ theme }) => ({
   pointerEvents: 'none',
 }))
 
+// Raised above the row's target so its chips stay clickable. Only the chips
+// take the pointer: empty space in the column (e.g. a fixed width chips column)
+// falls through to the row's target, so the whole row opens it.
 export const GroupRowRaisedSC = styled.div(({ theme }) => ({
   position: 'relative',
+  pointerEvents: 'none',
+  '& > *': { pointerEvents: 'auto' },
   display: 'flex',
   alignItems: 'center',
   gap: theme.spacing.small,

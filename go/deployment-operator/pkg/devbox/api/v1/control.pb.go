@@ -157,6 +157,9 @@ const (
 	StreamKind_STREAM_KIND_VNC StreamKind = 2
 	// HTTP(S)/WebSocket to a sandbox port (/preview/:port/*).
 	StreamKind_STREAM_KIND_PREVIEW StreamKind = 3
+	// Owner-only Google sign-in for a subscription-billed Antigravity instance.
+	// The authorization code travels only on this short-lived WebSocket.
+	StreamKind_STREAM_KIND_AGY_LOGIN StreamKind = 4
 )
 
 // Enum value maps for StreamKind.
@@ -166,12 +169,14 @@ var (
 		1: "STREAM_KIND_TERMINAL",
 		2: "STREAM_KIND_VNC",
 		3: "STREAM_KIND_PREVIEW",
+		4: "STREAM_KIND_AGY_LOGIN",
 	}
 	StreamKind_value = map[string]int32{
 		"STREAM_KIND_UNSPECIFIED": 0,
 		"STREAM_KIND_TERMINAL":    1,
 		"STREAM_KIND_VNC":         2,
 		"STREAM_KIND_PREVIEW":     3,
+		"STREAM_KIND_AGY_LOGIN":   4,
 	}
 )
 
@@ -236,7 +241,10 @@ type CreateInstanceRequest struct {
 	// requests where the agent's own reviewer isn't available.
 	DecisionReview bool `protobuf:"varint,19,opt,name=decision_review,json=decisionReview,proto3" json:"decision_review,omitempty"`
 	// Route SCM PR creation through Console so AgentRun approval and attribution apply.
-	AgentRun      bool `protobuf:"varint,20,opt,name=agent_run,json=agentRun,proto3" json:"agent_run,omitempty"`
+	AgentRun bool `protobuf:"varint,20,opt,name=agent_run,json=agentRun,proto3" json:"agent_run,omitempty"`
+	// The owner opted in to signing in to console from inside the box: egress leaves a non-placeholder
+	// Authorization on console-host requests alone (see SetConsoleSignIn).
+	ConsoleSignIn bool `protobuf:"varint,21,opt,name=console_sign_in,json=consoleSignIn,proto3" json:"console_sign_in,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -407,6 +415,13 @@ func (x *CreateInstanceRequest) GetDecisionReview() bool {
 func (x *CreateInstanceRequest) GetAgentRun() bool {
 	if x != nil {
 		return x.AgentRun
+	}
+	return false
+}
+
+func (x *CreateInstanceRequest) GetConsoleSignIn() bool {
+	if x != nil {
+		return x.ConsoleSignIn
 	}
 	return false
 }
@@ -764,6 +779,164 @@ func (x *InstanceActionResponse) GetMessage() string {
 	return ""
 }
 
+type RebaseInstanceRequest struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	InstanceId string                 `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	// The runner revision to move to. Zero is the runner's current revision.
+	TargetRevision int64 `protobuf:"varint,2,opt,name=target_revision,json=targetRevision,proto3" json:"target_revision,omitempty"`
+	// Why, for the log and the instance's status message (e.g. "requested by the owner", "remediation <id>").
+	Reason      string     `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	RequestedBy *Principal `protobuf:"bytes,4,opt,name=requested_by,json=requestedBy,proto3" json:"requested_by,omitempty"`
+	// Only move a running instance while it is idle, as the gateway sees it when the move starts: an instance in
+	// use is not restarted, and the response (or, after it was accepted, the update's outcome) says so.
+	OnlyIfIdle    bool `protobuf:"varint,5,opt,name=only_if_idle,json=onlyIfIdle,proto3" json:"only_if_idle,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RebaseInstanceRequest) Reset() {
+	*x = RebaseInstanceRequest{}
+	mi := &file_devbox_v1_control_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RebaseInstanceRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RebaseInstanceRequest) ProtoMessage() {}
+
+func (x *RebaseInstanceRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_devbox_v1_control_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RebaseInstanceRequest.ProtoReflect.Descriptor instead.
+func (*RebaseInstanceRequest) Descriptor() ([]byte, []int) {
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *RebaseInstanceRequest) GetInstanceId() string {
+	if x != nil {
+		return x.InstanceId
+	}
+	return ""
+}
+
+func (x *RebaseInstanceRequest) GetTargetRevision() int64 {
+	if x != nil {
+		return x.TargetRevision
+	}
+	return 0
+}
+
+func (x *RebaseInstanceRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *RebaseInstanceRequest) GetRequestedBy() *Principal {
+	if x != nil {
+		return x.RequestedBy
+	}
+	return nil
+}
+
+func (x *RebaseInstanceRequest) GetOnlyIfIdle() bool {
+	if x != nil {
+		return x.OnlyIfIdle
+	}
+	return false
+}
+
+type RebaseInstanceResponse struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	InstanceId string                 `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	// False when there is nothing to do: the instance is already on the target revision.
+	Accepted bool           `protobuf:"varint,2,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	Status   InstanceStatus `protobuf:"varint,3,opt,name=status,proto3,enum=devbox.v1.InstanceStatus" json:"status,omitempty"`
+	// The revision the instance is on (not accepted) or moving to (accepted).
+	TargetRevision int64  `protobuf:"varint,4,opt,name=target_revision,json=targetRevision,proto3" json:"target_revision,omitempty"`
+	Message        string `protobuf:"bytes,5,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *RebaseInstanceResponse) Reset() {
+	*x = RebaseInstanceResponse{}
+	mi := &file_devbox_v1_control_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RebaseInstanceResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RebaseInstanceResponse) ProtoMessage() {}
+
+func (x *RebaseInstanceResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_devbox_v1_control_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RebaseInstanceResponse.ProtoReflect.Descriptor instead.
+func (*RebaseInstanceResponse) Descriptor() ([]byte, []int) {
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *RebaseInstanceResponse) GetInstanceId() string {
+	if x != nil {
+		return x.InstanceId
+	}
+	return ""
+}
+
+func (x *RebaseInstanceResponse) GetAccepted() bool {
+	if x != nil {
+		return x.Accepted
+	}
+	return false
+}
+
+func (x *RebaseInstanceResponse) GetStatus() InstanceStatus {
+	if x != nil {
+		return x.Status
+	}
+	return InstanceStatus_INSTANCE_STATUS_UNSPECIFIED
+}
+
+func (x *RebaseInstanceResponse) GetTargetRevision() int64 {
+	if x != nil {
+		return x.TargetRevision
+	}
+	return 0
+}
+
+func (x *RebaseInstanceResponse) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
 type SnapshotInstanceRequest struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	InstanceId string                 `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
@@ -780,7 +953,7 @@ type SnapshotInstanceRequest struct {
 
 func (x *SnapshotInstanceRequest) Reset() {
 	*x = SnapshotInstanceRequest{}
-	mi := &file_devbox_v1_control_proto_msgTypes[6]
+	mi := &file_devbox_v1_control_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -792,7 +965,7 @@ func (x *SnapshotInstanceRequest) String() string {
 func (*SnapshotInstanceRequest) ProtoMessage() {}
 
 func (x *SnapshotInstanceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[6]
+	mi := &file_devbox_v1_control_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -805,7 +978,7 @@ func (x *SnapshotInstanceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SnapshotInstanceRequest.ProtoReflect.Descriptor instead.
 func (*SnapshotInstanceRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{6}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *SnapshotInstanceRequest) GetInstanceId() string {
@@ -860,7 +1033,7 @@ type SnapshotInstanceResponse struct {
 
 func (x *SnapshotInstanceResponse) Reset() {
 	*x = SnapshotInstanceResponse{}
-	mi := &file_devbox_v1_control_proto_msgTypes[7]
+	mi := &file_devbox_v1_control_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -872,7 +1045,7 @@ func (x *SnapshotInstanceResponse) String() string {
 func (*SnapshotInstanceResponse) ProtoMessage() {}
 
 func (x *SnapshotInstanceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[7]
+	mi := &file_devbox_v1_control_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -885,7 +1058,7 @@ func (x *SnapshotInstanceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SnapshotInstanceResponse.ProtoReflect.Descriptor instead.
 func (*SnapshotInstanceResponse) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{7}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *SnapshotInstanceResponse) GetSnapshotId() string {
@@ -911,7 +1084,7 @@ type DeleteSnapshotRequest struct {
 
 func (x *DeleteSnapshotRequest) Reset() {
 	*x = DeleteSnapshotRequest{}
-	mi := &file_devbox_v1_control_proto_msgTypes[8]
+	mi := &file_devbox_v1_control_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -923,7 +1096,7 @@ func (x *DeleteSnapshotRequest) String() string {
 func (*DeleteSnapshotRequest) ProtoMessage() {}
 
 func (x *DeleteSnapshotRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[8]
+	mi := &file_devbox_v1_control_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -936,7 +1109,7 @@ func (x *DeleteSnapshotRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSnapshotRequest.ProtoReflect.Descriptor instead.
 func (*DeleteSnapshotRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{8}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *DeleteSnapshotRequest) GetSnapshot() *SnapshotRef {
@@ -955,7 +1128,7 @@ type DeleteSnapshotResponse struct {
 
 func (x *DeleteSnapshotResponse) Reset() {
 	*x = DeleteSnapshotResponse{}
-	mi := &file_devbox_v1_control_proto_msgTypes[9]
+	mi := &file_devbox_v1_control_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -967,7 +1140,7 @@ func (x *DeleteSnapshotResponse) String() string {
 func (*DeleteSnapshotResponse) ProtoMessage() {}
 
 func (x *DeleteSnapshotResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[9]
+	mi := &file_devbox_v1_control_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -980,7 +1153,7 @@ func (x *DeleteSnapshotResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSnapshotResponse.ProtoReflect.Descriptor instead.
 func (*DeleteSnapshotResponse) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{9}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *DeleteSnapshotResponse) GetDeleted() bool {
@@ -1001,7 +1174,7 @@ type SetAgentBillingRequest struct {
 
 func (x *SetAgentBillingRequest) Reset() {
 	*x = SetAgentBillingRequest{}
-	mi := &file_devbox_v1_control_proto_msgTypes[10]
+	mi := &file_devbox_v1_control_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1013,7 +1186,7 @@ func (x *SetAgentBillingRequest) String() string {
 func (*SetAgentBillingRequest) ProtoMessage() {}
 
 func (x *SetAgentBillingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[10]
+	mi := &file_devbox_v1_control_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1026,7 +1199,7 @@ func (x *SetAgentBillingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetAgentBillingRequest.ProtoReflect.Descriptor instead.
 func (*SetAgentBillingRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{10}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *SetAgentBillingRequest) GetInstanceId() string {
@@ -1061,7 +1234,7 @@ type SetAgentBillingResponse struct {
 
 func (x *SetAgentBillingResponse) Reset() {
 	*x = SetAgentBillingResponse{}
-	mi := &file_devbox_v1_control_proto_msgTypes[11]
+	mi := &file_devbox_v1_control_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1073,7 +1246,7 @@ func (x *SetAgentBillingResponse) String() string {
 func (*SetAgentBillingResponse) ProtoMessage() {}
 
 func (x *SetAgentBillingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[11]
+	mi := &file_devbox_v1_control_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1086,7 +1259,7 @@ func (x *SetAgentBillingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetAgentBillingResponse.ProtoReflect.Descriptor instead.
 func (*SetAgentBillingResponse) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{11}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *SetAgentBillingResponse) GetConnection() *AgentConnection {
@@ -1103,6 +1276,94 @@ func (x *SetAgentBillingResponse) GetThreadIds() []string {
 	return nil
 }
 
+type SetConsoleSignInRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	InstanceId    string                 `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	Enabled       bool                   `protobuf:"varint,2,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetConsoleSignInRequest) Reset() {
+	*x = SetConsoleSignInRequest{}
+	mi := &file_devbox_v1_control_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetConsoleSignInRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetConsoleSignInRequest) ProtoMessage() {}
+
+func (x *SetConsoleSignInRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_devbox_v1_control_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetConsoleSignInRequest.ProtoReflect.Descriptor instead.
+func (*SetConsoleSignInRequest) Descriptor() ([]byte, []int) {
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *SetConsoleSignInRequest) GetInstanceId() string {
+	if x != nil {
+		return x.InstanceId
+	}
+	return ""
+}
+
+func (x *SetConsoleSignInRequest) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+type SetConsoleSignInResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetConsoleSignInResponse) Reset() {
+	*x = SetConsoleSignInResponse{}
+	mi := &file_devbox_v1_control_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetConsoleSignInResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetConsoleSignInResponse) ProtoMessage() {}
+
+func (x *SetConsoleSignInResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_devbox_v1_control_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetConsoleSignInResponse.ProtoReflect.Descriptor instead.
+func (*SetConsoleSignInResponse) Descriptor() ([]byte, []int) {
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{15}
+}
+
 // ThreadRef addresses a thread. `session_id` may be empty when the caller only knows the thread ID.
 type ThreadRef struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1115,7 +1376,7 @@ type ThreadRef struct {
 
 func (x *ThreadRef) Reset() {
 	*x = ThreadRef{}
-	mi := &file_devbox_v1_control_proto_msgTypes[12]
+	mi := &file_devbox_v1_control_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1127,7 +1388,7 @@ func (x *ThreadRef) String() string {
 func (*ThreadRef) ProtoMessage() {}
 
 func (x *ThreadRef) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[12]
+	mi := &file_devbox_v1_control_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1140,7 +1401,7 @@ func (x *ThreadRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ThreadRef.ProtoReflect.Descriptor instead.
 func (*ThreadRef) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{12}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ThreadRef) GetInstanceId() string {
@@ -1195,7 +1456,7 @@ type CreateThreadRequest struct {
 
 func (x *CreateThreadRequest) Reset() {
 	*x = CreateThreadRequest{}
-	mi := &file_devbox_v1_control_proto_msgTypes[13]
+	mi := &file_devbox_v1_control_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1207,7 +1468,7 @@ func (x *CreateThreadRequest) String() string {
 func (*CreateThreadRequest) ProtoMessage() {}
 
 func (x *CreateThreadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[13]
+	mi := &file_devbox_v1_control_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1220,7 +1481,7 @@ func (x *CreateThreadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateThreadRequest.ProtoReflect.Descriptor instead.
 func (*CreateThreadRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{13}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *CreateThreadRequest) GetInstanceId() string {
@@ -1327,7 +1588,7 @@ type ThreadResponse struct {
 
 func (x *ThreadResponse) Reset() {
 	*x = ThreadResponse{}
-	mi := &file_devbox_v1_control_proto_msgTypes[14]
+	mi := &file_devbox_v1_control_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1339,7 +1600,7 @@ func (x *ThreadResponse) String() string {
 func (*ThreadResponse) ProtoMessage() {}
 
 func (x *ThreadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[14]
+	mi := &file_devbox_v1_control_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1352,7 +1613,7 @@ func (x *ThreadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ThreadResponse.ProtoReflect.Descriptor instead.
 func (*ThreadResponse) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{14}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ThreadResponse) GetSession() *Session {
@@ -1386,7 +1647,7 @@ type ListThreadsRequest struct {
 
 func (x *ListThreadsRequest) Reset() {
 	*x = ListThreadsRequest{}
-	mi := &file_devbox_v1_control_proto_msgTypes[15]
+	mi := &file_devbox_v1_control_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1398,7 +1659,7 @@ func (x *ListThreadsRequest) String() string {
 func (*ListThreadsRequest) ProtoMessage() {}
 
 func (x *ListThreadsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[15]
+	mi := &file_devbox_v1_control_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1411,7 +1672,7 @@ func (x *ListThreadsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListThreadsRequest.ProtoReflect.Descriptor instead.
 func (*ListThreadsRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{15}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ListThreadsRequest) GetInstanceId() string {
@@ -1438,7 +1699,7 @@ type ListThreadsResponse struct {
 
 func (x *ListThreadsResponse) Reset() {
 	*x = ListThreadsResponse{}
-	mi := &file_devbox_v1_control_proto_msgTypes[16]
+	mi := &file_devbox_v1_control_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1450,7 +1711,7 @@ func (x *ListThreadsResponse) String() string {
 func (*ListThreadsResponse) ProtoMessage() {}
 
 func (x *ListThreadsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[16]
+	mi := &file_devbox_v1_control_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1463,7 +1724,7 @@ func (x *ListThreadsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListThreadsResponse.ProtoReflect.Descriptor instead.
 func (*ListThreadsResponse) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{16}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ListThreadsResponse) GetThreads() []*Session {
@@ -1496,7 +1757,7 @@ type ImportThreadRequest struct {
 
 func (x *ImportThreadRequest) Reset() {
 	*x = ImportThreadRequest{}
-	mi := &file_devbox_v1_control_proto_msgTypes[17]
+	mi := &file_devbox_v1_control_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1508,7 +1769,7 @@ func (x *ImportThreadRequest) String() string {
 func (*ImportThreadRequest) ProtoMessage() {}
 
 func (x *ImportThreadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[17]
+	mi := &file_devbox_v1_control_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1521,7 +1782,7 @@ func (x *ImportThreadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportThreadRequest.ProtoReflect.Descriptor instead.
 func (*ImportThreadRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{17}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ImportThreadRequest) GetInstanceId() string {
@@ -1590,7 +1851,7 @@ type SeedAgentSessionRequest struct {
 
 func (x *SeedAgentSessionRequest) Reset() {
 	*x = SeedAgentSessionRequest{}
-	mi := &file_devbox_v1_control_proto_msgTypes[18]
+	mi := &file_devbox_v1_control_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1602,7 +1863,7 @@ func (x *SeedAgentSessionRequest) String() string {
 func (*SeedAgentSessionRequest) ProtoMessage() {}
 
 func (x *SeedAgentSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[18]
+	mi := &file_devbox_v1_control_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1615,7 +1876,7 @@ func (x *SeedAgentSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SeedAgentSessionRequest.ProtoReflect.Descriptor instead.
 func (*SeedAgentSessionRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{18}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *SeedAgentSessionRequest) GetInstanceId() string {
@@ -1663,7 +1924,7 @@ type SeedAgentSessionResponse struct {
 
 func (x *SeedAgentSessionResponse) Reset() {
 	*x = SeedAgentSessionResponse{}
-	mi := &file_devbox_v1_control_proto_msgTypes[19]
+	mi := &file_devbox_v1_control_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1675,7 +1936,7 @@ func (x *SeedAgentSessionResponse) String() string {
 func (*SeedAgentSessionResponse) ProtoMessage() {}
 
 func (x *SeedAgentSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[19]
+	mi := &file_devbox_v1_control_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1688,7 +1949,7 @@ func (x *SeedAgentSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SeedAgentSessionResponse.ProtoReflect.Descriptor instead.
 func (*SeedAgentSessionResponse) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{19}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *SeedAgentSessionResponse) GetSessionId() string {
@@ -1718,7 +1979,7 @@ type ResumeThreadRequest struct {
 
 func (x *ResumeThreadRequest) Reset() {
 	*x = ResumeThreadRequest{}
-	mi := &file_devbox_v1_control_proto_msgTypes[20]
+	mi := &file_devbox_v1_control_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1730,7 +1991,7 @@ func (x *ResumeThreadRequest) String() string {
 func (*ResumeThreadRequest) ProtoMessage() {}
 
 func (x *ResumeThreadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[20]
+	mi := &file_devbox_v1_control_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1743,7 +2004,7 @@ func (x *ResumeThreadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResumeThreadRequest.ProtoReflect.Descriptor instead.
 func (*ResumeThreadRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{20}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ResumeThreadRequest) GetThread() *ThreadRef {
@@ -1785,7 +2046,7 @@ type ThreadActionRequest struct {
 
 func (x *ThreadActionRequest) Reset() {
 	*x = ThreadActionRequest{}
-	mi := &file_devbox_v1_control_proto_msgTypes[21]
+	mi := &file_devbox_v1_control_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1797,7 +2058,7 @@ func (x *ThreadActionRequest) String() string {
 func (*ThreadActionRequest) ProtoMessage() {}
 
 func (x *ThreadActionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[21]
+	mi := &file_devbox_v1_control_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1810,7 +2071,7 @@ func (x *ThreadActionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ThreadActionRequest.ProtoReflect.Descriptor instead.
 func (*ThreadActionRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{21}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ThreadActionRequest) GetThread() *ThreadRef {
@@ -1844,7 +2105,7 @@ type DeleteThreadResponse struct {
 
 func (x *DeleteThreadResponse) Reset() {
 	*x = DeleteThreadResponse{}
-	mi := &file_devbox_v1_control_proto_msgTypes[22]
+	mi := &file_devbox_v1_control_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1856,7 +2117,7 @@ func (x *DeleteThreadResponse) String() string {
 func (*DeleteThreadResponse) ProtoMessage() {}
 
 func (x *DeleteThreadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[22]
+	mi := &file_devbox_v1_control_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1869,7 +2130,7 @@ func (x *DeleteThreadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteThreadResponse.ProtoReflect.Descriptor instead.
 func (*DeleteThreadResponse) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{22}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *DeleteThreadResponse) GetSession() *Session {
@@ -1899,7 +2160,7 @@ type ForkThreadRequest struct {
 
 func (x *ForkThreadRequest) Reset() {
 	*x = ForkThreadRequest{}
-	mi := &file_devbox_v1_control_proto_msgTypes[23]
+	mi := &file_devbox_v1_control_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1911,7 +2172,7 @@ func (x *ForkThreadRequest) String() string {
 func (*ForkThreadRequest) ProtoMessage() {}
 
 func (x *ForkThreadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[23]
+	mi := &file_devbox_v1_control_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1924,7 +2185,7 @@ func (x *ForkThreadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForkThreadRequest.ProtoReflect.Descriptor instead.
 func (*ForkThreadRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{23}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ForkThreadRequest) GetThread() *ThreadRef {
@@ -1981,7 +2242,7 @@ type PromptRequest struct {
 
 func (x *PromptRequest) Reset() {
 	*x = PromptRequest{}
-	mi := &file_devbox_v1_control_proto_msgTypes[24]
+	mi := &file_devbox_v1_control_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1993,7 +2254,7 @@ func (x *PromptRequest) String() string {
 func (*PromptRequest) ProtoMessage() {}
 
 func (x *PromptRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[24]
+	mi := &file_devbox_v1_control_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2006,7 +2267,7 @@ func (x *PromptRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PromptRequest.ProtoReflect.Descriptor instead.
 func (*PromptRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{24}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *PromptRequest) GetThread() *ThreadRef {
@@ -2063,7 +2324,7 @@ type PromptAttachment struct {
 
 func (x *PromptAttachment) Reset() {
 	*x = PromptAttachment{}
-	mi := &file_devbox_v1_control_proto_msgTypes[25]
+	mi := &file_devbox_v1_control_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2075,7 +2336,7 @@ func (x *PromptAttachment) String() string {
 func (*PromptAttachment) ProtoMessage() {}
 
 func (x *PromptAttachment) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[25]
+	mi := &file_devbox_v1_control_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2088,7 +2349,7 @@ func (x *PromptAttachment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PromptAttachment.ProtoReflect.Descriptor instead.
 func (*PromptAttachment) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{25}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *PromptAttachment) GetName() string {
@@ -2124,7 +2385,7 @@ type PromptResponse struct {
 
 func (x *PromptResponse) Reset() {
 	*x = PromptResponse{}
-	mi := &file_devbox_v1_control_proto_msgTypes[26]
+	mi := &file_devbox_v1_control_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2136,7 +2397,7 @@ func (x *PromptResponse) String() string {
 func (*PromptResponse) ProtoMessage() {}
 
 func (x *PromptResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[26]
+	mi := &file_devbox_v1_control_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2149,7 +2410,7 @@ func (x *PromptResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PromptResponse.ProtoReflect.Descriptor instead.
 func (*PromptResponse) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{26}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *PromptResponse) GetPromptId() string {
@@ -2183,7 +2444,7 @@ type CancelPromptRequest struct {
 
 func (x *CancelPromptRequest) Reset() {
 	*x = CancelPromptRequest{}
-	mi := &file_devbox_v1_control_proto_msgTypes[27]
+	mi := &file_devbox_v1_control_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2195,7 +2456,7 @@ func (x *CancelPromptRequest) String() string {
 func (*CancelPromptRequest) ProtoMessage() {}
 
 func (x *CancelPromptRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[27]
+	mi := &file_devbox_v1_control_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2208,7 +2469,7 @@ func (x *CancelPromptRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelPromptRequest.ProtoReflect.Descriptor instead.
 func (*CancelPromptRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{27}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *CancelPromptRequest) GetThread() *ThreadRef {
@@ -2234,7 +2495,7 @@ type CancelPromptResponse struct {
 
 func (x *CancelPromptResponse) Reset() {
 	*x = CancelPromptResponse{}
-	mi := &file_devbox_v1_control_proto_msgTypes[28]
+	mi := &file_devbox_v1_control_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2246,7 +2507,7 @@ func (x *CancelPromptResponse) String() string {
 func (*CancelPromptResponse) ProtoMessage() {}
 
 func (x *CancelPromptResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[28]
+	mi := &file_devbox_v1_control_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2259,7 +2520,7 @@ func (x *CancelPromptResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelPromptResponse.ProtoReflect.Descriptor instead.
 func (*CancelPromptResponse) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{28}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *CancelPromptResponse) GetCancelled() bool {
@@ -2283,7 +2544,7 @@ type UpdateQueuedPromptRequest struct {
 
 func (x *UpdateQueuedPromptRequest) Reset() {
 	*x = UpdateQueuedPromptRequest{}
-	mi := &file_devbox_v1_control_proto_msgTypes[29]
+	mi := &file_devbox_v1_control_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2295,7 +2556,7 @@ func (x *UpdateQueuedPromptRequest) String() string {
 func (*UpdateQueuedPromptRequest) ProtoMessage() {}
 
 func (x *UpdateQueuedPromptRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[29]
+	mi := &file_devbox_v1_control_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2308,7 +2569,7 @@ func (x *UpdateQueuedPromptRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateQueuedPromptRequest.ProtoReflect.Descriptor instead.
 func (*UpdateQueuedPromptRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{29}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *UpdateQueuedPromptRequest) GetThread() *ThreadRef {
@@ -2357,7 +2618,7 @@ type UpdateQueuedPromptResponse struct {
 
 func (x *UpdateQueuedPromptResponse) Reset() {
 	*x = UpdateQueuedPromptResponse{}
-	mi := &file_devbox_v1_control_proto_msgTypes[30]
+	mi := &file_devbox_v1_control_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2369,7 +2630,7 @@ func (x *UpdateQueuedPromptResponse) String() string {
 func (*UpdateQueuedPromptResponse) ProtoMessage() {}
 
 func (x *UpdateQueuedPromptResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[30]
+	mi := &file_devbox_v1_control_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2382,7 +2643,7 @@ func (x *UpdateQueuedPromptResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateQueuedPromptResponse.ProtoReflect.Descriptor instead.
 func (*UpdateQueuedPromptResponse) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{30}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *UpdateQueuedPromptResponse) GetUpdated() bool {
@@ -2411,7 +2672,7 @@ type SetThreadConfigOptionRequest struct {
 
 func (x *SetThreadConfigOptionRequest) Reset() {
 	*x = SetThreadConfigOptionRequest{}
-	mi := &file_devbox_v1_control_proto_msgTypes[31]
+	mi := &file_devbox_v1_control_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2423,7 +2684,7 @@ func (x *SetThreadConfigOptionRequest) String() string {
 func (*SetThreadConfigOptionRequest) ProtoMessage() {}
 
 func (x *SetThreadConfigOptionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[31]
+	mi := &file_devbox_v1_control_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2436,7 +2697,7 @@ func (x *SetThreadConfigOptionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetThreadConfigOptionRequest.ProtoReflect.Descriptor instead.
 func (*SetThreadConfigOptionRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{31}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *SetThreadConfigOptionRequest) GetThread() *ThreadRef {
@@ -2477,7 +2738,7 @@ type SetThreadConfigOptionResponse struct {
 
 func (x *SetThreadConfigOptionResponse) Reset() {
 	*x = SetThreadConfigOptionResponse{}
-	mi := &file_devbox_v1_control_proto_msgTypes[32]
+	mi := &file_devbox_v1_control_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2489,7 +2750,7 @@ func (x *SetThreadConfigOptionResponse) String() string {
 func (*SetThreadConfigOptionResponse) ProtoMessage() {}
 
 func (x *SetThreadConfigOptionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[32]
+	mi := &file_devbox_v1_control_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2502,7 +2763,7 @@ func (x *SetThreadConfigOptionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetThreadConfigOptionResponse.ProtoReflect.Descriptor instead.
 func (*SetThreadConfigOptionResponse) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{32}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *SetThreadConfigOptionResponse) GetConfigOptions() []*ConfigOption {
@@ -2526,7 +2787,7 @@ type RespondInteractionRequest struct {
 
 func (x *RespondInteractionRequest) Reset() {
 	*x = RespondInteractionRequest{}
-	mi := &file_devbox_v1_control_proto_msgTypes[33]
+	mi := &file_devbox_v1_control_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2538,7 +2799,7 @@ func (x *RespondInteractionRequest) String() string {
 func (*RespondInteractionRequest) ProtoMessage() {}
 
 func (x *RespondInteractionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[33]
+	mi := &file_devbox_v1_control_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2551,7 +2812,7 @@ func (x *RespondInteractionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RespondInteractionRequest.ProtoReflect.Descriptor instead.
 func (*RespondInteractionRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{33}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *RespondInteractionRequest) GetInstanceId() string {
@@ -2605,7 +2866,7 @@ type RespondInteractionResponse struct {
 
 func (x *RespondInteractionResponse) Reset() {
 	*x = RespondInteractionResponse{}
-	mi := &file_devbox_v1_control_proto_msgTypes[34]
+	mi := &file_devbox_v1_control_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2617,7 +2878,7 @@ func (x *RespondInteractionResponse) String() string {
 func (*RespondInteractionResponse) ProtoMessage() {}
 
 func (x *RespondInteractionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[34]
+	mi := &file_devbox_v1_control_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2630,7 +2891,7 @@ func (x *RespondInteractionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RespondInteractionResponse.ProtoReflect.Descriptor instead.
 func (*RespondInteractionResponse) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{34}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *RespondInteractionResponse) GetInteraction() *Interaction {
@@ -2651,7 +2912,7 @@ type ListCommandsRequest struct {
 
 func (x *ListCommandsRequest) Reset() {
 	*x = ListCommandsRequest{}
-	mi := &file_devbox_v1_control_proto_msgTypes[35]
+	mi := &file_devbox_v1_control_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2663,7 +2924,7 @@ func (x *ListCommandsRequest) String() string {
 func (*ListCommandsRequest) ProtoMessage() {}
 
 func (x *ListCommandsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[35]
+	mi := &file_devbox_v1_control_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2676,7 +2937,7 @@ func (x *ListCommandsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCommandsRequest.ProtoReflect.Descriptor instead.
 func (*ListCommandsRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{35}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ListCommandsRequest) GetThread() *ThreadRef {
@@ -2702,7 +2963,7 @@ type ListCommandsResponse struct {
 
 func (x *ListCommandsResponse) Reset() {
 	*x = ListCommandsResponse{}
-	mi := &file_devbox_v1_control_proto_msgTypes[36]
+	mi := &file_devbox_v1_control_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2714,7 +2975,7 @@ func (x *ListCommandsResponse) String() string {
 func (*ListCommandsResponse) ProtoMessage() {}
 
 func (x *ListCommandsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[36]
+	mi := &file_devbox_v1_control_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2727,7 +2988,7 @@ func (x *ListCommandsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCommandsResponse.ProtoReflect.Descriptor instead.
 func (*ListCommandsResponse) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{36}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ListCommandsResponse) GetCommands() []*AvailableCommand {
@@ -2757,7 +3018,7 @@ type GetTimelineRequest struct {
 
 func (x *GetTimelineRequest) Reset() {
 	*x = GetTimelineRequest{}
-	mi := &file_devbox_v1_control_proto_msgTypes[37]
+	mi := &file_devbox_v1_control_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2769,7 +3030,7 @@ func (x *GetTimelineRequest) String() string {
 func (*GetTimelineRequest) ProtoMessage() {}
 
 func (x *GetTimelineRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[37]
+	mi := &file_devbox_v1_control_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2782,7 +3043,7 @@ func (x *GetTimelineRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTimelineRequest.ProtoReflect.Descriptor instead.
 func (*GetTimelineRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{37}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *GetTimelineRequest) GetInstanceId() string {
@@ -2876,7 +3137,7 @@ type GetTimelineResponse struct {
 
 func (x *GetTimelineResponse) Reset() {
 	*x = GetTimelineResponse{}
-	mi := &file_devbox_v1_control_proto_msgTypes[38]
+	mi := &file_devbox_v1_control_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2888,7 +3149,7 @@ func (x *GetTimelineResponse) String() string {
 func (*GetTimelineResponse) ProtoMessage() {}
 
 func (x *GetTimelineResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[38]
+	mi := &file_devbox_v1_control_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2901,7 +3162,7 @@ func (x *GetTimelineResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTimelineResponse.ProtoReflect.Descriptor instead.
 func (*GetTimelineResponse) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{38}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *GetTimelineResponse) GetEntities() []*AcpEntity {
@@ -2955,7 +3216,7 @@ type GetSessionsRequest struct {
 
 func (x *GetSessionsRequest) Reset() {
 	*x = GetSessionsRequest{}
-	mi := &file_devbox_v1_control_proto_msgTypes[39]
+	mi := &file_devbox_v1_control_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2967,7 +3228,7 @@ func (x *GetSessionsRequest) String() string {
 func (*GetSessionsRequest) ProtoMessage() {}
 
 func (x *GetSessionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[39]
+	mi := &file_devbox_v1_control_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2980,7 +3241,7 @@ func (x *GetSessionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSessionsRequest.ProtoReflect.Descriptor instead.
 func (*GetSessionsRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{39}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *GetSessionsRequest) GetInstanceId() string {
@@ -3001,7 +3262,7 @@ type GetSessionsResponse struct {
 
 func (x *GetSessionsResponse) Reset() {
 	*x = GetSessionsResponse{}
-	mi := &file_devbox_v1_control_proto_msgTypes[40]
+	mi := &file_devbox_v1_control_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3013,7 +3274,7 @@ func (x *GetSessionsResponse) String() string {
 func (*GetSessionsResponse) ProtoMessage() {}
 
 func (x *GetSessionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[40]
+	mi := &file_devbox_v1_control_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3026,7 +3287,7 @@ func (x *GetSessionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSessionsResponse.ProtoReflect.Descriptor instead.
 func (*GetSessionsResponse) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{40}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *GetSessionsResponse) GetSessions() []*Session {
@@ -3056,7 +3317,7 @@ type SetInstanceLeasesRequest struct {
 
 func (x *SetInstanceLeasesRequest) Reset() {
 	*x = SetInstanceLeasesRequest{}
-	mi := &file_devbox_v1_control_proto_msgTypes[41]
+	mi := &file_devbox_v1_control_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3068,7 +3329,7 @@ func (x *SetInstanceLeasesRequest) String() string {
 func (*SetInstanceLeasesRequest) ProtoMessage() {}
 
 func (x *SetInstanceLeasesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[41]
+	mi := &file_devbox_v1_control_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3081,7 +3342,7 @@ func (x *SetInstanceLeasesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetInstanceLeasesRequest.ProtoReflect.Descriptor instead.
 func (*SetInstanceLeasesRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{41}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *SetInstanceLeasesRequest) GetInstanceId() string {
@@ -3116,7 +3377,7 @@ type SetInstanceLeasesResponse struct {
 
 func (x *SetInstanceLeasesResponse) Reset() {
 	*x = SetInstanceLeasesResponse{}
-	mi := &file_devbox_v1_control_proto_msgTypes[42]
+	mi := &file_devbox_v1_control_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3128,7 +3389,7 @@ func (x *SetInstanceLeasesResponse) String() string {
 func (*SetInstanceLeasesResponse) ProtoMessage() {}
 
 func (x *SetInstanceLeasesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[42]
+	mi := &file_devbox_v1_control_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3141,7 +3402,7 @@ func (x *SetInstanceLeasesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetInstanceLeasesResponse.ProtoReflect.Descriptor instead.
 func (*SetInstanceLeasesResponse) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{42}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *SetInstanceLeasesResponse) GetLeases() []*Lease {
@@ -3177,7 +3438,7 @@ type OpenStreamRequest struct {
 
 func (x *OpenStreamRequest) Reset() {
 	*x = OpenStreamRequest{}
-	mi := &file_devbox_v1_control_proto_msgTypes[43]
+	mi := &file_devbox_v1_control_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3189,7 +3450,7 @@ func (x *OpenStreamRequest) String() string {
 func (*OpenStreamRequest) ProtoMessage() {}
 
 func (x *OpenStreamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[43]
+	mi := &file_devbox_v1_control_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3202,7 +3463,7 @@ func (x *OpenStreamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenStreamRequest.ProtoReflect.Descriptor instead.
 func (*OpenStreamRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{43}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *OpenStreamRequest) GetInstanceId() string {
@@ -3282,7 +3543,7 @@ type OpenStreamResponse struct {
 
 func (x *OpenStreamResponse) Reset() {
 	*x = OpenStreamResponse{}
-	mi := &file_devbox_v1_control_proto_msgTypes[44]
+	mi := &file_devbox_v1_control_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3294,7 +3555,7 @@ func (x *OpenStreamResponse) String() string {
 func (*OpenStreamResponse) ProtoMessage() {}
 
 func (x *OpenStreamResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[44]
+	mi := &file_devbox_v1_control_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3307,7 +3568,7 @@ func (x *OpenStreamResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenStreamResponse.ProtoReflect.Descriptor instead.
 func (*OpenStreamResponse) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{44}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *OpenStreamResponse) GetStreamId() string {
@@ -3373,7 +3634,7 @@ type InvalidateAllowlistRequest struct {
 
 func (x *InvalidateAllowlistRequest) Reset() {
 	*x = InvalidateAllowlistRequest{}
-	mi := &file_devbox_v1_control_proto_msgTypes[45]
+	mi := &file_devbox_v1_control_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3385,7 +3646,7 @@ func (x *InvalidateAllowlistRequest) String() string {
 func (*InvalidateAllowlistRequest) ProtoMessage() {}
 
 func (x *InvalidateAllowlistRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[45]
+	mi := &file_devbox_v1_control_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3398,7 +3659,7 @@ func (x *InvalidateAllowlistRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvalidateAllowlistRequest.ProtoReflect.Descriptor instead.
 func (*InvalidateAllowlistRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{45}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *InvalidateAllowlistRequest) GetDevboxId() string {
@@ -3438,7 +3699,7 @@ type InvalidateAllowlistResponse struct {
 
 func (x *InvalidateAllowlistResponse) Reset() {
 	*x = InvalidateAllowlistResponse{}
-	mi := &file_devbox_v1_control_proto_msgTypes[46]
+	mi := &file_devbox_v1_control_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3450,7 +3711,7 @@ func (x *InvalidateAllowlistResponse) String() string {
 func (*InvalidateAllowlistResponse) ProtoMessage() {}
 
 func (x *InvalidateAllowlistResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_control_proto_msgTypes[46]
+	mi := &file_devbox_v1_control_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3463,7 +3724,7 @@ func (x *InvalidateAllowlistResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvalidateAllowlistResponse.ProtoReflect.Descriptor instead.
 func (*InvalidateAllowlistResponse) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_control_proto_rawDescGZIP(), []int{46}
+	return file_devbox_v1_control_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *InvalidateAllowlistResponse) GetInstancesUpdated() int32 {
@@ -3477,7 +3738,7 @@ var File_devbox_v1_control_proto protoreflect.FileDescriptor
 
 const file_devbox_v1_control_proto_rawDesc = "" +
 	"\n" +
-	"\x17devbox/v1/control.proto\x12\tdevbox.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x16devbox/v1/common.proto\x1a\x13devbox/v1/acp.proto\x1a\x19devbox/v1/workspace.proto\"\xf2\x06\n" +
+	"\x17devbox/v1/control.proto\x12\tdevbox.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x16devbox/v1/common.proto\x1a\x13devbox/v1/acp.proto\x1a\x19devbox/v1/workspace.proto\"\x9a\a\n" +
 	"\x15CreateInstanceRequest\x12\x1f\n" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
 	"instanceId\x12\x1b\n" +
@@ -3502,7 +3763,8 @@ const file_devbox_v1_control_proto_rawDesc = "" +
 	"\x06leases\x18\x11 \x03(\v2\x10.devbox.v1.LeaseR\x06leases\x12'\n" +
 	"\x0fidempotency_key\x18\x12 \x01(\tR\x0eidempotencyKey\x12'\n" +
 	"\x0fdecision_review\x18\x13 \x01(\bR\x0edecisionReview\x12\x1b\n" +
-	"\tagent_run\x18\x14 \x01(\bR\bagentRun\"\xb9\x02\n" +
+	"\tagent_run\x18\x14 \x01(\bR\bagentRun\x12&\n" +
+	"\x0fconsole_sign_in\x18\x15 \x01(\bR\rconsoleSignIn\"\xb9\x02\n" +
 	"\x16CreateInstanceResponse\x12\x1f\n" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
 	"instanceId\x121\n" +
@@ -3532,7 +3794,22 @@ const file_devbox_v1_control_proto_rawDesc = "" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
 	"instanceId\x121\n" +
 	"\x06status\x18\x02 \x01(\x0e2\x19.devbox.v1.InstanceStatusR\x06status\x12\x18\n" +
-	"\amessage\x18\x03 \x01(\tR\amessage\"\xf9\x01\n" +
+	"\amessage\x18\x03 \x01(\tR\amessage\"\xd4\x01\n" +
+	"\x15RebaseInstanceRequest\x12\x1f\n" +
+	"\vinstance_id\x18\x01 \x01(\tR\n" +
+	"instanceId\x12'\n" +
+	"\x0ftarget_revision\x18\x02 \x01(\x03R\x0etargetRevision\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\x127\n" +
+	"\frequested_by\x18\x04 \x01(\v2\x14.devbox.v1.PrincipalR\vrequestedBy\x12 \n" +
+	"\fonly_if_idle\x18\x05 \x01(\bR\n" +
+	"onlyIfIdle\"\xcb\x01\n" +
+	"\x16RebaseInstanceResponse\x12\x1f\n" +
+	"\vinstance_id\x18\x01 \x01(\tR\n" +
+	"instanceId\x12\x1a\n" +
+	"\baccepted\x18\x02 \x01(\bR\baccepted\x121\n" +
+	"\x06status\x18\x03 \x01(\x0e2\x19.devbox.v1.InstanceStatusR\x06status\x12'\n" +
+	"\x0ftarget_revision\x18\x04 \x01(\x03R\x0etargetRevision\x12\x18\n" +
+	"\amessage\x18\x05 \x01(\tR\amessage\"\xf9\x01\n" +
 	"\x17SnapshotInstanceRequest\x12\x1f\n" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
 	"instanceId\x12\x1f\n" +
@@ -3560,7 +3837,12 @@ const file_devbox_v1_control_proto_rawDesc = "" +
 	"connection\x18\x01 \x01(\v2\x1a.devbox.v1.AgentConnectionR\n" +
 	"connection\x12\x1d\n" +
 	"\n" +
-	"thread_ids\x18\x02 \x03(\tR\tthreadIds\"h\n" +
+	"thread_ids\x18\x02 \x03(\tR\tthreadIds\"T\n" +
+	"\x17SetConsoleSignInRequest\x12\x1f\n" +
+	"\vinstance_id\x18\x01 \x01(\tR\n" +
+	"instanceId\x12\x18\n" +
+	"\aenabled\x18\x02 \x01(\bR\aenabled\"\x1a\n" +
+	"\x18SetConsoleSignInResponse\"h\n" +
 	"\tThreadRef\x12\x1f\n" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
 	"instanceId\x12\x1b\n" +
@@ -3769,13 +4051,14 @@ const file_devbox_v1_control_proto_rawDesc = "" +
 	" QUEUED_PROMPT_ACTION_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19QUEUED_PROMPT_ACTION_EDIT\x10\x01\x12\x1f\n" +
 	"\x1bQUEUED_PROMPT_ACTION_CANCEL\x10\x02\x12!\n" +
-	"\x1dQUEUED_PROMPT_ACTION_SEND_NOW\x10\x03*q\n" +
+	"\x1dQUEUED_PROMPT_ACTION_SEND_NOW\x10\x03*\x8c\x01\n" +
 	"\n" +
 	"StreamKind\x12\x1b\n" +
 	"\x17STREAM_KIND_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14STREAM_KIND_TERMINAL\x10\x01\x12\x13\n" +
 	"\x0fSTREAM_KIND_VNC\x10\x02\x12\x17\n" +
-	"\x13STREAM_KIND_PREVIEW\x10\x032\xdd\x17\n" +
+	"\x13STREAM_KIND_PREVIEW\x10\x03\x12\x19\n" +
+	"\x15STREAM_KIND_AGY_LOGIN\x10\x042\x91\x19\n" +
 	"\aControl\x12U\n" +
 	"\x0eCreateInstance\x12 .devbox.v1.CreateInstanceRequest\x1a!.devbox.v1.CreateInstanceResponse\x12[\n" +
 	"\x11StartFromSnapshot\x12#.devbox.v1.StartFromSnapshotRequest\x1a!.devbox.v1.CreateInstanceResponse\x12U\n" +
@@ -3784,7 +4067,9 @@ const file_devbox_v1_control_proto_rawDesc = "" +
 	"\x0eResumeInstance\x12 .devbox.v1.InstanceActionRequest\x1a!.devbox.v1.InstanceActionResponse\x12[\n" +
 	"\x10SnapshotInstance\x12\".devbox.v1.SnapshotInstanceRequest\x1a#.devbox.v1.SnapshotInstanceResponse\x12U\n" +
 	"\x0eDeleteSnapshot\x12 .devbox.v1.DeleteSnapshotRequest\x1a!.devbox.v1.DeleteSnapshotResponse\x12X\n" +
-	"\x0fSetAgentBilling\x12!.devbox.v1.SetAgentBillingRequest\x1a\".devbox.v1.SetAgentBillingResponse\x12I\n" +
+	"\x0fSetAgentBilling\x12!.devbox.v1.SetAgentBillingRequest\x1a\".devbox.v1.SetAgentBillingResponse\x12[\n" +
+	"\x10SetConsoleSignIn\x12\".devbox.v1.SetConsoleSignInRequest\x1a#.devbox.v1.SetConsoleSignInResponse\x12U\n" +
+	"\x0eRebaseInstance\x12 .devbox.v1.RebaseInstanceRequest\x1a!.devbox.v1.RebaseInstanceResponse\x12I\n" +
 	"\fCreateThread\x12\x1e.devbox.v1.CreateThreadRequest\x1a\x19.devbox.v1.ThreadResponse\x12L\n" +
 	"\vListThreads\x12\x1d.devbox.v1.ListThreadsRequest\x1a\x1e.devbox.v1.ListThreadsResponse\x12I\n" +
 	"\fImportThread\x12\x1e.devbox.v1.ImportThreadRequest\x1a\x19.devbox.v1.ThreadResponse\x12[\n" +
@@ -3830,7 +4115,7 @@ func file_devbox_v1_control_proto_rawDescGZIP() []byte {
 }
 
 var file_devbox_v1_control_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_devbox_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 47)
+var file_devbox_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 51)
 var file_devbox_v1_control_proto_goTypes = []any{
 	(PromptDisposition)(0),                // 0: devbox.v1.PromptDisposition
 	(QueuedPromptAction)(0),               // 1: devbox.v1.QueuedPromptAction
@@ -3841,240 +4126,250 @@ var file_devbox_v1_control_proto_goTypes = []any{
 	(*StartFromSnapshotRequest)(nil),      // 6: devbox.v1.StartFromSnapshotRequest
 	(*InstanceActionRequest)(nil),         // 7: devbox.v1.InstanceActionRequest
 	(*InstanceActionResponse)(nil),        // 8: devbox.v1.InstanceActionResponse
-	(*SnapshotInstanceRequest)(nil),       // 9: devbox.v1.SnapshotInstanceRequest
-	(*SnapshotInstanceResponse)(nil),      // 10: devbox.v1.SnapshotInstanceResponse
-	(*DeleteSnapshotRequest)(nil),         // 11: devbox.v1.DeleteSnapshotRequest
-	(*DeleteSnapshotResponse)(nil),        // 12: devbox.v1.DeleteSnapshotResponse
-	(*SetAgentBillingRequest)(nil),        // 13: devbox.v1.SetAgentBillingRequest
-	(*SetAgentBillingResponse)(nil),       // 14: devbox.v1.SetAgentBillingResponse
-	(*ThreadRef)(nil),                     // 15: devbox.v1.ThreadRef
-	(*CreateThreadRequest)(nil),           // 16: devbox.v1.CreateThreadRequest
-	(*ThreadResponse)(nil),                // 17: devbox.v1.ThreadResponse
-	(*ListThreadsRequest)(nil),            // 18: devbox.v1.ListThreadsRequest
-	(*ListThreadsResponse)(nil),           // 19: devbox.v1.ListThreadsResponse
-	(*ImportThreadRequest)(nil),           // 20: devbox.v1.ImportThreadRequest
-	(*SeedAgentSessionRequest)(nil),       // 21: devbox.v1.SeedAgentSessionRequest
-	(*SeedAgentSessionResponse)(nil),      // 22: devbox.v1.SeedAgentSessionResponse
-	(*ResumeThreadRequest)(nil),           // 23: devbox.v1.ResumeThreadRequest
-	(*ThreadActionRequest)(nil),           // 24: devbox.v1.ThreadActionRequest
-	(*DeleteThreadResponse)(nil),          // 25: devbox.v1.DeleteThreadResponse
-	(*ForkThreadRequest)(nil),             // 26: devbox.v1.ForkThreadRequest
-	(*PromptRequest)(nil),                 // 27: devbox.v1.PromptRequest
-	(*PromptAttachment)(nil),              // 28: devbox.v1.PromptAttachment
-	(*PromptResponse)(nil),                // 29: devbox.v1.PromptResponse
-	(*CancelPromptRequest)(nil),           // 30: devbox.v1.CancelPromptRequest
-	(*CancelPromptResponse)(nil),          // 31: devbox.v1.CancelPromptResponse
-	(*UpdateQueuedPromptRequest)(nil),     // 32: devbox.v1.UpdateQueuedPromptRequest
-	(*UpdateQueuedPromptResponse)(nil),    // 33: devbox.v1.UpdateQueuedPromptResponse
-	(*SetThreadConfigOptionRequest)(nil),  // 34: devbox.v1.SetThreadConfigOptionRequest
-	(*SetThreadConfigOptionResponse)(nil), // 35: devbox.v1.SetThreadConfigOptionResponse
-	(*RespondInteractionRequest)(nil),     // 36: devbox.v1.RespondInteractionRequest
-	(*RespondInteractionResponse)(nil),    // 37: devbox.v1.RespondInteractionResponse
-	(*ListCommandsRequest)(nil),           // 38: devbox.v1.ListCommandsRequest
-	(*ListCommandsResponse)(nil),          // 39: devbox.v1.ListCommandsResponse
-	(*GetTimelineRequest)(nil),            // 40: devbox.v1.GetTimelineRequest
-	(*GetTimelineResponse)(nil),           // 41: devbox.v1.GetTimelineResponse
-	(*GetSessionsRequest)(nil),            // 42: devbox.v1.GetSessionsRequest
-	(*GetSessionsResponse)(nil),           // 43: devbox.v1.GetSessionsResponse
-	(*SetInstanceLeasesRequest)(nil),      // 44: devbox.v1.SetInstanceLeasesRequest
-	(*SetInstanceLeasesResponse)(nil),     // 45: devbox.v1.SetInstanceLeasesResponse
-	(*OpenStreamRequest)(nil),             // 46: devbox.v1.OpenStreamRequest
-	(*OpenStreamResponse)(nil),            // 47: devbox.v1.OpenStreamResponse
-	(*InvalidateAllowlistRequest)(nil),    // 48: devbox.v1.InvalidateAllowlistRequest
-	(*InvalidateAllowlistResponse)(nil),   // 49: devbox.v1.InvalidateAllowlistResponse
-	(*Principal)(nil),                     // 50: devbox.v1.Principal
-	(AgentType)(0),                        // 51: devbox.v1.AgentType
-	(*ConfigOptionSetting)(nil),           // 52: devbox.v1.ConfigOptionSetting
-	(*AgentLaunch)(nil),                   // 53: devbox.v1.AgentLaunch
-	(*RepositorySpec)(nil),                // 54: devbox.v1.RepositorySpec
-	(*IdlePolicy)(nil),                    // 55: devbox.v1.IdlePolicy
-	(*Lease)(nil),                         // 56: devbox.v1.Lease
-	(InstanceStatus)(0),                   // 57: devbox.v1.InstanceStatus
-	(SnapshotFidelity)(0),                 // 58: devbox.v1.SnapshotFidelity
-	(SuspendReason)(0),                    // 59: devbox.v1.SuspendReason
-	(*AgentConnection)(nil),               // 60: devbox.v1.AgentConnection
-	(*ContentBlock)(nil),                  // 61: devbox.v1.ContentBlock
-	(*Session)(nil),                       // 62: devbox.v1.Session
-	(*ImportableSession)(nil),             // 63: devbox.v1.ImportableSession
-	(*QueuedPrompt)(nil),                  // 64: devbox.v1.QueuedPrompt
-	(*ConfigOption)(nil),                  // 65: devbox.v1.ConfigOption
-	(*InteractionResponse)(nil),           // 66: devbox.v1.InteractionResponse
-	(*Interaction)(nil),                   // 67: devbox.v1.Interaction
-	(*AvailableCommand)(nil),              // 68: devbox.v1.AvailableCommand
-	(*AcpEntity)(nil),                     // 69: devbox.v1.AcpEntity
-	(*IdleState)(nil),                     // 70: devbox.v1.IdleState
-	(*CreateTerminalRequest)(nil),         // 71: devbox.v1.CreateTerminalRequest
-	(*StartBrowserRequest)(nil),           // 72: devbox.v1.StartBrowserRequest
-	(*timestamppb.Timestamp)(nil),         // 73: google.protobuf.Timestamp
-	(*TerminalInfo)(nil),                  // 74: devbox.v1.TerminalInfo
-	(*BrowserInfo)(nil),                   // 75: devbox.v1.BrowserInfo
-	(*AddRepositoryRequest)(nil),          // 76: devbox.v1.AddRepositoryRequest
-	(*ListRepositoriesRequest)(nil),       // 77: devbox.v1.ListRepositoriesRequest
-	(*ListFilesRequest)(nil),              // 78: devbox.v1.ListFilesRequest
-	(*ReadFileRequest)(nil),               // 79: devbox.v1.ReadFileRequest
-	(*ListPlansRequest)(nil),              // 80: devbox.v1.ListPlansRequest
-	(*WriteFileRequest)(nil),              // 81: devbox.v1.WriteFileRequest
-	(*GetChangesRequest)(nil),             // 82: devbox.v1.GetChangesRequest
-	(*PreparePullRequestRequest)(nil),     // 83: devbox.v1.PreparePullRequestRequest
-	(*AddRepositoryResponse)(nil),         // 84: devbox.v1.AddRepositoryResponse
-	(*ListRepositoriesResponse)(nil),      // 85: devbox.v1.ListRepositoriesResponse
-	(*ListFilesResponse)(nil),             // 86: devbox.v1.ListFilesResponse
-	(*ReadFileResponse)(nil),              // 87: devbox.v1.ReadFileResponse
-	(*ListPlansResponse)(nil),             // 88: devbox.v1.ListPlansResponse
-	(*WriteFileResponse)(nil),             // 89: devbox.v1.WriteFileResponse
-	(*GetChangesResponse)(nil),            // 90: devbox.v1.GetChangesResponse
-	(*PreparePullRequestResponse)(nil),    // 91: devbox.v1.PreparePullRequestResponse
+	(*RebaseInstanceRequest)(nil),         // 9: devbox.v1.RebaseInstanceRequest
+	(*RebaseInstanceResponse)(nil),        // 10: devbox.v1.RebaseInstanceResponse
+	(*SnapshotInstanceRequest)(nil),       // 11: devbox.v1.SnapshotInstanceRequest
+	(*SnapshotInstanceResponse)(nil),      // 12: devbox.v1.SnapshotInstanceResponse
+	(*DeleteSnapshotRequest)(nil),         // 13: devbox.v1.DeleteSnapshotRequest
+	(*DeleteSnapshotResponse)(nil),        // 14: devbox.v1.DeleteSnapshotResponse
+	(*SetAgentBillingRequest)(nil),        // 15: devbox.v1.SetAgentBillingRequest
+	(*SetAgentBillingResponse)(nil),       // 16: devbox.v1.SetAgentBillingResponse
+	(*SetConsoleSignInRequest)(nil),       // 17: devbox.v1.SetConsoleSignInRequest
+	(*SetConsoleSignInResponse)(nil),      // 18: devbox.v1.SetConsoleSignInResponse
+	(*ThreadRef)(nil),                     // 19: devbox.v1.ThreadRef
+	(*CreateThreadRequest)(nil),           // 20: devbox.v1.CreateThreadRequest
+	(*ThreadResponse)(nil),                // 21: devbox.v1.ThreadResponse
+	(*ListThreadsRequest)(nil),            // 22: devbox.v1.ListThreadsRequest
+	(*ListThreadsResponse)(nil),           // 23: devbox.v1.ListThreadsResponse
+	(*ImportThreadRequest)(nil),           // 24: devbox.v1.ImportThreadRequest
+	(*SeedAgentSessionRequest)(nil),       // 25: devbox.v1.SeedAgentSessionRequest
+	(*SeedAgentSessionResponse)(nil),      // 26: devbox.v1.SeedAgentSessionResponse
+	(*ResumeThreadRequest)(nil),           // 27: devbox.v1.ResumeThreadRequest
+	(*ThreadActionRequest)(nil),           // 28: devbox.v1.ThreadActionRequest
+	(*DeleteThreadResponse)(nil),          // 29: devbox.v1.DeleteThreadResponse
+	(*ForkThreadRequest)(nil),             // 30: devbox.v1.ForkThreadRequest
+	(*PromptRequest)(nil),                 // 31: devbox.v1.PromptRequest
+	(*PromptAttachment)(nil),              // 32: devbox.v1.PromptAttachment
+	(*PromptResponse)(nil),                // 33: devbox.v1.PromptResponse
+	(*CancelPromptRequest)(nil),           // 34: devbox.v1.CancelPromptRequest
+	(*CancelPromptResponse)(nil),          // 35: devbox.v1.CancelPromptResponse
+	(*UpdateQueuedPromptRequest)(nil),     // 36: devbox.v1.UpdateQueuedPromptRequest
+	(*UpdateQueuedPromptResponse)(nil),    // 37: devbox.v1.UpdateQueuedPromptResponse
+	(*SetThreadConfigOptionRequest)(nil),  // 38: devbox.v1.SetThreadConfigOptionRequest
+	(*SetThreadConfigOptionResponse)(nil), // 39: devbox.v1.SetThreadConfigOptionResponse
+	(*RespondInteractionRequest)(nil),     // 40: devbox.v1.RespondInteractionRequest
+	(*RespondInteractionResponse)(nil),    // 41: devbox.v1.RespondInteractionResponse
+	(*ListCommandsRequest)(nil),           // 42: devbox.v1.ListCommandsRequest
+	(*ListCommandsResponse)(nil),          // 43: devbox.v1.ListCommandsResponse
+	(*GetTimelineRequest)(nil),            // 44: devbox.v1.GetTimelineRequest
+	(*GetTimelineResponse)(nil),           // 45: devbox.v1.GetTimelineResponse
+	(*GetSessionsRequest)(nil),            // 46: devbox.v1.GetSessionsRequest
+	(*GetSessionsResponse)(nil),           // 47: devbox.v1.GetSessionsResponse
+	(*SetInstanceLeasesRequest)(nil),      // 48: devbox.v1.SetInstanceLeasesRequest
+	(*SetInstanceLeasesResponse)(nil),     // 49: devbox.v1.SetInstanceLeasesResponse
+	(*OpenStreamRequest)(nil),             // 50: devbox.v1.OpenStreamRequest
+	(*OpenStreamResponse)(nil),            // 51: devbox.v1.OpenStreamResponse
+	(*InvalidateAllowlistRequest)(nil),    // 52: devbox.v1.InvalidateAllowlistRequest
+	(*InvalidateAllowlistResponse)(nil),   // 53: devbox.v1.InvalidateAllowlistResponse
+	(*Principal)(nil),                     // 54: devbox.v1.Principal
+	(AgentType)(0),                        // 55: devbox.v1.AgentType
+	(*ConfigOptionSetting)(nil),           // 56: devbox.v1.ConfigOptionSetting
+	(*AgentLaunch)(nil),                   // 57: devbox.v1.AgentLaunch
+	(*RepositorySpec)(nil),                // 58: devbox.v1.RepositorySpec
+	(*IdlePolicy)(nil),                    // 59: devbox.v1.IdlePolicy
+	(*Lease)(nil),                         // 60: devbox.v1.Lease
+	(InstanceStatus)(0),                   // 61: devbox.v1.InstanceStatus
+	(SnapshotFidelity)(0),                 // 62: devbox.v1.SnapshotFidelity
+	(SuspendReason)(0),                    // 63: devbox.v1.SuspendReason
+	(*AgentConnection)(nil),               // 64: devbox.v1.AgentConnection
+	(*ContentBlock)(nil),                  // 65: devbox.v1.ContentBlock
+	(*Session)(nil),                       // 66: devbox.v1.Session
+	(*ImportableSession)(nil),             // 67: devbox.v1.ImportableSession
+	(*QueuedPrompt)(nil),                  // 68: devbox.v1.QueuedPrompt
+	(*ConfigOption)(nil),                  // 69: devbox.v1.ConfigOption
+	(*InteractionResponse)(nil),           // 70: devbox.v1.InteractionResponse
+	(*Interaction)(nil),                   // 71: devbox.v1.Interaction
+	(*AvailableCommand)(nil),              // 72: devbox.v1.AvailableCommand
+	(*AcpEntity)(nil),                     // 73: devbox.v1.AcpEntity
+	(*IdleState)(nil),                     // 74: devbox.v1.IdleState
+	(*CreateTerminalRequest)(nil),         // 75: devbox.v1.CreateTerminalRequest
+	(*StartBrowserRequest)(nil),           // 76: devbox.v1.StartBrowserRequest
+	(*timestamppb.Timestamp)(nil),         // 77: google.protobuf.Timestamp
+	(*TerminalInfo)(nil),                  // 78: devbox.v1.TerminalInfo
+	(*BrowserInfo)(nil),                   // 79: devbox.v1.BrowserInfo
+	(*AddRepositoryRequest)(nil),          // 80: devbox.v1.AddRepositoryRequest
+	(*ListRepositoriesRequest)(nil),       // 81: devbox.v1.ListRepositoriesRequest
+	(*ListFilesRequest)(nil),              // 82: devbox.v1.ListFilesRequest
+	(*ReadFileRequest)(nil),               // 83: devbox.v1.ReadFileRequest
+	(*ListPlansRequest)(nil),              // 84: devbox.v1.ListPlansRequest
+	(*WriteFileRequest)(nil),              // 85: devbox.v1.WriteFileRequest
+	(*GetChangesRequest)(nil),             // 86: devbox.v1.GetChangesRequest
+	(*PreparePullRequestRequest)(nil),     // 87: devbox.v1.PreparePullRequestRequest
+	(*AddRepositoryResponse)(nil),         // 88: devbox.v1.AddRepositoryResponse
+	(*ListRepositoriesResponse)(nil),      // 89: devbox.v1.ListRepositoriesResponse
+	(*ListFilesResponse)(nil),             // 90: devbox.v1.ListFilesResponse
+	(*ReadFileResponse)(nil),              // 91: devbox.v1.ReadFileResponse
+	(*ListPlansResponse)(nil),             // 92: devbox.v1.ListPlansResponse
+	(*WriteFileResponse)(nil),             // 93: devbox.v1.WriteFileResponse
+	(*GetChangesResponse)(nil),            // 94: devbox.v1.GetChangesResponse
+	(*PreparePullRequestResponse)(nil),    // 95: devbox.v1.PreparePullRequestResponse
 }
 var file_devbox_v1_control_proto_depIdxs = []int32{
-	50,  // 0: devbox.v1.CreateInstanceRequest.owner:type_name -> devbox.v1.Principal
-	51,  // 1: devbox.v1.CreateInstanceRequest.agent:type_name -> devbox.v1.AgentType
-	52,  // 2: devbox.v1.CreateInstanceRequest.config_options:type_name -> devbox.v1.ConfigOptionSetting
-	53,  // 3: devbox.v1.CreateInstanceRequest.agents:type_name -> devbox.v1.AgentLaunch
-	54,  // 4: devbox.v1.CreateInstanceRequest.repositories:type_name -> devbox.v1.RepositorySpec
-	55,  // 5: devbox.v1.CreateInstanceRequest.idle_policy:type_name -> devbox.v1.IdlePolicy
-	56,  // 6: devbox.v1.CreateInstanceRequest.leases:type_name -> devbox.v1.Lease
-	57,  // 7: devbox.v1.CreateInstanceResponse.status:type_name -> devbox.v1.InstanceStatus
-	58,  // 8: devbox.v1.CreateInstanceResponse.restore_fidelity:type_name -> devbox.v1.SnapshotFidelity
-	58,  // 9: devbox.v1.SnapshotRef.fidelity:type_name -> devbox.v1.SnapshotFidelity
+	54,  // 0: devbox.v1.CreateInstanceRequest.owner:type_name -> devbox.v1.Principal
+	55,  // 1: devbox.v1.CreateInstanceRequest.agent:type_name -> devbox.v1.AgentType
+	56,  // 2: devbox.v1.CreateInstanceRequest.config_options:type_name -> devbox.v1.ConfigOptionSetting
+	57,  // 3: devbox.v1.CreateInstanceRequest.agents:type_name -> devbox.v1.AgentLaunch
+	58,  // 4: devbox.v1.CreateInstanceRequest.repositories:type_name -> devbox.v1.RepositorySpec
+	59,  // 5: devbox.v1.CreateInstanceRequest.idle_policy:type_name -> devbox.v1.IdlePolicy
+	60,  // 6: devbox.v1.CreateInstanceRequest.leases:type_name -> devbox.v1.Lease
+	61,  // 7: devbox.v1.CreateInstanceResponse.status:type_name -> devbox.v1.InstanceStatus
+	62,  // 8: devbox.v1.CreateInstanceResponse.restore_fidelity:type_name -> devbox.v1.SnapshotFidelity
+	62,  // 9: devbox.v1.SnapshotRef.fidelity:type_name -> devbox.v1.SnapshotFidelity
 	3,   // 10: devbox.v1.StartFromSnapshotRequest.instance:type_name -> devbox.v1.CreateInstanceRequest
 	5,   // 11: devbox.v1.StartFromSnapshotRequest.snapshot:type_name -> devbox.v1.SnapshotRef
-	50,  // 12: devbox.v1.InstanceActionRequest.requested_by:type_name -> devbox.v1.Principal
-	59,  // 13: devbox.v1.InstanceActionRequest.reason:type_name -> devbox.v1.SuspendReason
-	57,  // 14: devbox.v1.InstanceActionResponse.status:type_name -> devbox.v1.InstanceStatus
-	58,  // 15: devbox.v1.SnapshotInstanceRequest.fidelity:type_name -> devbox.v1.SnapshotFidelity
-	50,  // 16: devbox.v1.SnapshotInstanceRequest.requested_by:type_name -> devbox.v1.Principal
-	5,   // 17: devbox.v1.DeleteSnapshotRequest.snapshot:type_name -> devbox.v1.SnapshotRef
-	53,  // 18: devbox.v1.SetAgentBillingRequest.agent:type_name -> devbox.v1.AgentLaunch
-	50,  // 19: devbox.v1.SetAgentBillingRequest.requested_by:type_name -> devbox.v1.Principal
-	60,  // 20: devbox.v1.SetAgentBillingResponse.connection:type_name -> devbox.v1.AgentConnection
-	51,  // 21: devbox.v1.CreateThreadRequest.agent:type_name -> devbox.v1.AgentType
-	52,  // 22: devbox.v1.CreateThreadRequest.config_options:type_name -> devbox.v1.ConfigOptionSetting
-	50,  // 23: devbox.v1.CreateThreadRequest.created_by:type_name -> devbox.v1.Principal
-	61,  // 24: devbox.v1.CreateThreadRequest.prompt:type_name -> devbox.v1.ContentBlock
-	62,  // 25: devbox.v1.ThreadResponse.session:type_name -> devbox.v1.Session
-	62,  // 26: devbox.v1.ListThreadsResponse.threads:type_name -> devbox.v1.Session
-	63,  // 27: devbox.v1.ListThreadsResponse.importable:type_name -> devbox.v1.ImportableSession
-	51,  // 28: devbox.v1.ImportThreadRequest.agent:type_name -> devbox.v1.AgentType
-	50,  // 29: devbox.v1.ImportThreadRequest.imported_by:type_name -> devbox.v1.Principal
-	51,  // 30: devbox.v1.SeedAgentSessionRequest.agent:type_name -> devbox.v1.AgentType
-	15,  // 31: devbox.v1.ResumeThreadRequest.thread:type_name -> devbox.v1.ThreadRef
-	50,  // 32: devbox.v1.ResumeThreadRequest.requested_by:type_name -> devbox.v1.Principal
-	15,  // 33: devbox.v1.ThreadActionRequest.thread:type_name -> devbox.v1.ThreadRef
-	50,  // 34: devbox.v1.ThreadActionRequest.requested_by:type_name -> devbox.v1.Principal
-	62,  // 35: devbox.v1.DeleteThreadResponse.session:type_name -> devbox.v1.Session
-	15,  // 36: devbox.v1.ForkThreadRequest.thread:type_name -> devbox.v1.ThreadRef
-	50,  // 37: devbox.v1.ForkThreadRequest.requested_by:type_name -> devbox.v1.Principal
-	15,  // 38: devbox.v1.PromptRequest.thread:type_name -> devbox.v1.ThreadRef
-	61,  // 39: devbox.v1.PromptRequest.content:type_name -> devbox.v1.ContentBlock
-	50,  // 40: devbox.v1.PromptRequest.sent_by:type_name -> devbox.v1.Principal
-	28,  // 41: devbox.v1.PromptRequest.attachments:type_name -> devbox.v1.PromptAttachment
-	0,   // 42: devbox.v1.PromptResponse.disposition:type_name -> devbox.v1.PromptDisposition
-	15,  // 43: devbox.v1.CancelPromptRequest.thread:type_name -> devbox.v1.ThreadRef
-	50,  // 44: devbox.v1.CancelPromptRequest.requested_by:type_name -> devbox.v1.Principal
-	15,  // 45: devbox.v1.UpdateQueuedPromptRequest.thread:type_name -> devbox.v1.ThreadRef
-	1,   // 46: devbox.v1.UpdateQueuedPromptRequest.action:type_name -> devbox.v1.QueuedPromptAction
-	50,  // 47: devbox.v1.UpdateQueuedPromptRequest.requested_by:type_name -> devbox.v1.Principal
-	64,  // 48: devbox.v1.UpdateQueuedPromptResponse.queued_prompts:type_name -> devbox.v1.QueuedPrompt
-	15,  // 49: devbox.v1.SetThreadConfigOptionRequest.thread:type_name -> devbox.v1.ThreadRef
-	52,  // 50: devbox.v1.SetThreadConfigOptionRequest.option:type_name -> devbox.v1.ConfigOptionSetting
-	50,  // 51: devbox.v1.SetThreadConfigOptionRequest.requested_by:type_name -> devbox.v1.Principal
-	65,  // 52: devbox.v1.SetThreadConfigOptionResponse.config_options:type_name -> devbox.v1.ConfigOption
-	66,  // 53: devbox.v1.RespondInteractionRequest.response:type_name -> devbox.v1.InteractionResponse
-	50,  // 54: devbox.v1.RespondInteractionRequest.answered_by:type_name -> devbox.v1.Principal
-	67,  // 55: devbox.v1.RespondInteractionResponse.interaction:type_name -> devbox.v1.Interaction
-	15,  // 56: devbox.v1.ListCommandsRequest.thread:type_name -> devbox.v1.ThreadRef
-	68,  // 57: devbox.v1.ListCommandsResponse.commands:type_name -> devbox.v1.AvailableCommand
-	69,  // 58: devbox.v1.GetTimelineResponse.entities:type_name -> devbox.v1.AcpEntity
-	62,  // 59: devbox.v1.GetSessionsResponse.sessions:type_name -> devbox.v1.Session
-	60,  // 60: devbox.v1.GetSessionsResponse.connections:type_name -> devbox.v1.AgentConnection
-	56,  // 61: devbox.v1.SetInstanceLeasesRequest.leases:type_name -> devbox.v1.Lease
-	56,  // 62: devbox.v1.SetInstanceLeasesResponse.leases:type_name -> devbox.v1.Lease
-	70,  // 63: devbox.v1.SetInstanceLeasesResponse.idle:type_name -> devbox.v1.IdleState
-	2,   // 64: devbox.v1.OpenStreamRequest.kind:type_name -> devbox.v1.StreamKind
-	71,  // 65: devbox.v1.OpenStreamRequest.create_terminal:type_name -> devbox.v1.CreateTerminalRequest
-	72,  // 66: devbox.v1.OpenStreamRequest.start_browser:type_name -> devbox.v1.StartBrowserRequest
-	50,  // 67: devbox.v1.OpenStreamRequest.requested_by:type_name -> devbox.v1.Principal
-	2,   // 68: devbox.v1.OpenStreamResponse.kind:type_name -> devbox.v1.StreamKind
-	73,  // 69: devbox.v1.OpenStreamResponse.expires_at:type_name -> google.protobuf.Timestamp
-	74,  // 70: devbox.v1.OpenStreamResponse.terminal:type_name -> devbox.v1.TerminalInfo
-	75,  // 71: devbox.v1.OpenStreamResponse.browser:type_name -> devbox.v1.BrowserInfo
-	3,   // 72: devbox.v1.Control.CreateInstance:input_type -> devbox.v1.CreateInstanceRequest
-	6,   // 73: devbox.v1.Control.StartFromSnapshot:input_type -> devbox.v1.StartFromSnapshotRequest
-	7,   // 74: devbox.v1.Control.CancelInstance:input_type -> devbox.v1.InstanceActionRequest
-	7,   // 75: devbox.v1.Control.SuspendInstance:input_type -> devbox.v1.InstanceActionRequest
-	7,   // 76: devbox.v1.Control.ResumeInstance:input_type -> devbox.v1.InstanceActionRequest
-	9,   // 77: devbox.v1.Control.SnapshotInstance:input_type -> devbox.v1.SnapshotInstanceRequest
-	11,  // 78: devbox.v1.Control.DeleteSnapshot:input_type -> devbox.v1.DeleteSnapshotRequest
-	13,  // 79: devbox.v1.Control.SetAgentBilling:input_type -> devbox.v1.SetAgentBillingRequest
-	16,  // 80: devbox.v1.Control.CreateThread:input_type -> devbox.v1.CreateThreadRequest
-	18,  // 81: devbox.v1.Control.ListThreads:input_type -> devbox.v1.ListThreadsRequest
-	20,  // 82: devbox.v1.Control.ImportThread:input_type -> devbox.v1.ImportThreadRequest
-	21,  // 83: devbox.v1.Control.SeedAgentSession:input_type -> devbox.v1.SeedAgentSessionRequest
-	23,  // 84: devbox.v1.Control.ResumeThread:input_type -> devbox.v1.ResumeThreadRequest
-	24,  // 85: devbox.v1.Control.CloseThread:input_type -> devbox.v1.ThreadActionRequest
-	24,  // 86: devbox.v1.Control.DeleteThread:input_type -> devbox.v1.ThreadActionRequest
-	26,  // 87: devbox.v1.Control.ForkThread:input_type -> devbox.v1.ForkThreadRequest
-	27,  // 88: devbox.v1.Control.Prompt:input_type -> devbox.v1.PromptRequest
-	30,  // 89: devbox.v1.Control.CancelPrompt:input_type -> devbox.v1.CancelPromptRequest
-	32,  // 90: devbox.v1.Control.UpdateQueuedPrompt:input_type -> devbox.v1.UpdateQueuedPromptRequest
-	34,  // 91: devbox.v1.Control.SetThreadConfigOption:input_type -> devbox.v1.SetThreadConfigOptionRequest
-	36,  // 92: devbox.v1.Control.RespondInteraction:input_type -> devbox.v1.RespondInteractionRequest
-	38,  // 93: devbox.v1.Control.ListCommands:input_type -> devbox.v1.ListCommandsRequest
-	40,  // 94: devbox.v1.Control.GetTimeline:input_type -> devbox.v1.GetTimelineRequest
-	42,  // 95: devbox.v1.Control.GetSessions:input_type -> devbox.v1.GetSessionsRequest
-	44,  // 96: devbox.v1.Control.SetInstanceLeases:input_type -> devbox.v1.SetInstanceLeasesRequest
-	76,  // 97: devbox.v1.Control.AddRepository:input_type -> devbox.v1.AddRepositoryRequest
-	77,  // 98: devbox.v1.Control.ListRepositories:input_type -> devbox.v1.ListRepositoriesRequest
-	78,  // 99: devbox.v1.Control.ListFiles:input_type -> devbox.v1.ListFilesRequest
-	79,  // 100: devbox.v1.Control.ReadFile:input_type -> devbox.v1.ReadFileRequest
-	80,  // 101: devbox.v1.Control.ListPlans:input_type -> devbox.v1.ListPlansRequest
-	81,  // 102: devbox.v1.Control.WriteFile:input_type -> devbox.v1.WriteFileRequest
-	82,  // 103: devbox.v1.Control.GetChanges:input_type -> devbox.v1.GetChangesRequest
-	83,  // 104: devbox.v1.Control.PreparePullRequest:input_type -> devbox.v1.PreparePullRequestRequest
-	46,  // 105: devbox.v1.Control.OpenStream:input_type -> devbox.v1.OpenStreamRequest
-	48,  // 106: devbox.v1.Control.InvalidateAllowlist:input_type -> devbox.v1.InvalidateAllowlistRequest
-	6,   // 107: devbox.v1.Control.CreateAgentRunInstance:input_type -> devbox.v1.StartFromSnapshotRequest
-	4,   // 108: devbox.v1.Control.CreateInstance:output_type -> devbox.v1.CreateInstanceResponse
-	4,   // 109: devbox.v1.Control.StartFromSnapshot:output_type -> devbox.v1.CreateInstanceResponse
-	8,   // 110: devbox.v1.Control.CancelInstance:output_type -> devbox.v1.InstanceActionResponse
-	8,   // 111: devbox.v1.Control.SuspendInstance:output_type -> devbox.v1.InstanceActionResponse
-	8,   // 112: devbox.v1.Control.ResumeInstance:output_type -> devbox.v1.InstanceActionResponse
-	10,  // 113: devbox.v1.Control.SnapshotInstance:output_type -> devbox.v1.SnapshotInstanceResponse
-	12,  // 114: devbox.v1.Control.DeleteSnapshot:output_type -> devbox.v1.DeleteSnapshotResponse
-	14,  // 115: devbox.v1.Control.SetAgentBilling:output_type -> devbox.v1.SetAgentBillingResponse
-	17,  // 116: devbox.v1.Control.CreateThread:output_type -> devbox.v1.ThreadResponse
-	19,  // 117: devbox.v1.Control.ListThreads:output_type -> devbox.v1.ListThreadsResponse
-	17,  // 118: devbox.v1.Control.ImportThread:output_type -> devbox.v1.ThreadResponse
-	22,  // 119: devbox.v1.Control.SeedAgentSession:output_type -> devbox.v1.SeedAgentSessionResponse
-	17,  // 120: devbox.v1.Control.ResumeThread:output_type -> devbox.v1.ThreadResponse
-	17,  // 121: devbox.v1.Control.CloseThread:output_type -> devbox.v1.ThreadResponse
-	25,  // 122: devbox.v1.Control.DeleteThread:output_type -> devbox.v1.DeleteThreadResponse
-	17,  // 123: devbox.v1.Control.ForkThread:output_type -> devbox.v1.ThreadResponse
-	29,  // 124: devbox.v1.Control.Prompt:output_type -> devbox.v1.PromptResponse
-	31,  // 125: devbox.v1.Control.CancelPrompt:output_type -> devbox.v1.CancelPromptResponse
-	33,  // 126: devbox.v1.Control.UpdateQueuedPrompt:output_type -> devbox.v1.UpdateQueuedPromptResponse
-	35,  // 127: devbox.v1.Control.SetThreadConfigOption:output_type -> devbox.v1.SetThreadConfigOptionResponse
-	37,  // 128: devbox.v1.Control.RespondInteraction:output_type -> devbox.v1.RespondInteractionResponse
-	39,  // 129: devbox.v1.Control.ListCommands:output_type -> devbox.v1.ListCommandsResponse
-	41,  // 130: devbox.v1.Control.GetTimeline:output_type -> devbox.v1.GetTimelineResponse
-	43,  // 131: devbox.v1.Control.GetSessions:output_type -> devbox.v1.GetSessionsResponse
-	45,  // 132: devbox.v1.Control.SetInstanceLeases:output_type -> devbox.v1.SetInstanceLeasesResponse
-	84,  // 133: devbox.v1.Control.AddRepository:output_type -> devbox.v1.AddRepositoryResponse
-	85,  // 134: devbox.v1.Control.ListRepositories:output_type -> devbox.v1.ListRepositoriesResponse
-	86,  // 135: devbox.v1.Control.ListFiles:output_type -> devbox.v1.ListFilesResponse
-	87,  // 136: devbox.v1.Control.ReadFile:output_type -> devbox.v1.ReadFileResponse
-	88,  // 137: devbox.v1.Control.ListPlans:output_type -> devbox.v1.ListPlansResponse
-	89,  // 138: devbox.v1.Control.WriteFile:output_type -> devbox.v1.WriteFileResponse
-	90,  // 139: devbox.v1.Control.GetChanges:output_type -> devbox.v1.GetChangesResponse
-	91,  // 140: devbox.v1.Control.PreparePullRequest:output_type -> devbox.v1.PreparePullRequestResponse
-	47,  // 141: devbox.v1.Control.OpenStream:output_type -> devbox.v1.OpenStreamResponse
-	49,  // 142: devbox.v1.Control.InvalidateAllowlist:output_type -> devbox.v1.InvalidateAllowlistResponse
-	4,   // 143: devbox.v1.Control.CreateAgentRunInstance:output_type -> devbox.v1.CreateInstanceResponse
-	108, // [108:144] is the sub-list for method output_type
-	72,  // [72:108] is the sub-list for method input_type
-	72,  // [72:72] is the sub-list for extension type_name
-	72,  // [72:72] is the sub-list for extension extendee
-	0,   // [0:72] is the sub-list for field type_name
+	54,  // 12: devbox.v1.InstanceActionRequest.requested_by:type_name -> devbox.v1.Principal
+	63,  // 13: devbox.v1.InstanceActionRequest.reason:type_name -> devbox.v1.SuspendReason
+	61,  // 14: devbox.v1.InstanceActionResponse.status:type_name -> devbox.v1.InstanceStatus
+	54,  // 15: devbox.v1.RebaseInstanceRequest.requested_by:type_name -> devbox.v1.Principal
+	61,  // 16: devbox.v1.RebaseInstanceResponse.status:type_name -> devbox.v1.InstanceStatus
+	62,  // 17: devbox.v1.SnapshotInstanceRequest.fidelity:type_name -> devbox.v1.SnapshotFidelity
+	54,  // 18: devbox.v1.SnapshotInstanceRequest.requested_by:type_name -> devbox.v1.Principal
+	5,   // 19: devbox.v1.DeleteSnapshotRequest.snapshot:type_name -> devbox.v1.SnapshotRef
+	57,  // 20: devbox.v1.SetAgentBillingRequest.agent:type_name -> devbox.v1.AgentLaunch
+	54,  // 21: devbox.v1.SetAgentBillingRequest.requested_by:type_name -> devbox.v1.Principal
+	64,  // 22: devbox.v1.SetAgentBillingResponse.connection:type_name -> devbox.v1.AgentConnection
+	55,  // 23: devbox.v1.CreateThreadRequest.agent:type_name -> devbox.v1.AgentType
+	56,  // 24: devbox.v1.CreateThreadRequest.config_options:type_name -> devbox.v1.ConfigOptionSetting
+	54,  // 25: devbox.v1.CreateThreadRequest.created_by:type_name -> devbox.v1.Principal
+	65,  // 26: devbox.v1.CreateThreadRequest.prompt:type_name -> devbox.v1.ContentBlock
+	66,  // 27: devbox.v1.ThreadResponse.session:type_name -> devbox.v1.Session
+	66,  // 28: devbox.v1.ListThreadsResponse.threads:type_name -> devbox.v1.Session
+	67,  // 29: devbox.v1.ListThreadsResponse.importable:type_name -> devbox.v1.ImportableSession
+	55,  // 30: devbox.v1.ImportThreadRequest.agent:type_name -> devbox.v1.AgentType
+	54,  // 31: devbox.v1.ImportThreadRequest.imported_by:type_name -> devbox.v1.Principal
+	55,  // 32: devbox.v1.SeedAgentSessionRequest.agent:type_name -> devbox.v1.AgentType
+	19,  // 33: devbox.v1.ResumeThreadRequest.thread:type_name -> devbox.v1.ThreadRef
+	54,  // 34: devbox.v1.ResumeThreadRequest.requested_by:type_name -> devbox.v1.Principal
+	19,  // 35: devbox.v1.ThreadActionRequest.thread:type_name -> devbox.v1.ThreadRef
+	54,  // 36: devbox.v1.ThreadActionRequest.requested_by:type_name -> devbox.v1.Principal
+	66,  // 37: devbox.v1.DeleteThreadResponse.session:type_name -> devbox.v1.Session
+	19,  // 38: devbox.v1.ForkThreadRequest.thread:type_name -> devbox.v1.ThreadRef
+	54,  // 39: devbox.v1.ForkThreadRequest.requested_by:type_name -> devbox.v1.Principal
+	19,  // 40: devbox.v1.PromptRequest.thread:type_name -> devbox.v1.ThreadRef
+	65,  // 41: devbox.v1.PromptRequest.content:type_name -> devbox.v1.ContentBlock
+	54,  // 42: devbox.v1.PromptRequest.sent_by:type_name -> devbox.v1.Principal
+	32,  // 43: devbox.v1.PromptRequest.attachments:type_name -> devbox.v1.PromptAttachment
+	0,   // 44: devbox.v1.PromptResponse.disposition:type_name -> devbox.v1.PromptDisposition
+	19,  // 45: devbox.v1.CancelPromptRequest.thread:type_name -> devbox.v1.ThreadRef
+	54,  // 46: devbox.v1.CancelPromptRequest.requested_by:type_name -> devbox.v1.Principal
+	19,  // 47: devbox.v1.UpdateQueuedPromptRequest.thread:type_name -> devbox.v1.ThreadRef
+	1,   // 48: devbox.v1.UpdateQueuedPromptRequest.action:type_name -> devbox.v1.QueuedPromptAction
+	54,  // 49: devbox.v1.UpdateQueuedPromptRequest.requested_by:type_name -> devbox.v1.Principal
+	68,  // 50: devbox.v1.UpdateQueuedPromptResponse.queued_prompts:type_name -> devbox.v1.QueuedPrompt
+	19,  // 51: devbox.v1.SetThreadConfigOptionRequest.thread:type_name -> devbox.v1.ThreadRef
+	56,  // 52: devbox.v1.SetThreadConfigOptionRequest.option:type_name -> devbox.v1.ConfigOptionSetting
+	54,  // 53: devbox.v1.SetThreadConfigOptionRequest.requested_by:type_name -> devbox.v1.Principal
+	69,  // 54: devbox.v1.SetThreadConfigOptionResponse.config_options:type_name -> devbox.v1.ConfigOption
+	70,  // 55: devbox.v1.RespondInteractionRequest.response:type_name -> devbox.v1.InteractionResponse
+	54,  // 56: devbox.v1.RespondInteractionRequest.answered_by:type_name -> devbox.v1.Principal
+	71,  // 57: devbox.v1.RespondInteractionResponse.interaction:type_name -> devbox.v1.Interaction
+	19,  // 58: devbox.v1.ListCommandsRequest.thread:type_name -> devbox.v1.ThreadRef
+	72,  // 59: devbox.v1.ListCommandsResponse.commands:type_name -> devbox.v1.AvailableCommand
+	73,  // 60: devbox.v1.GetTimelineResponse.entities:type_name -> devbox.v1.AcpEntity
+	66,  // 61: devbox.v1.GetSessionsResponse.sessions:type_name -> devbox.v1.Session
+	64,  // 62: devbox.v1.GetSessionsResponse.connections:type_name -> devbox.v1.AgentConnection
+	60,  // 63: devbox.v1.SetInstanceLeasesRequest.leases:type_name -> devbox.v1.Lease
+	60,  // 64: devbox.v1.SetInstanceLeasesResponse.leases:type_name -> devbox.v1.Lease
+	74,  // 65: devbox.v1.SetInstanceLeasesResponse.idle:type_name -> devbox.v1.IdleState
+	2,   // 66: devbox.v1.OpenStreamRequest.kind:type_name -> devbox.v1.StreamKind
+	75,  // 67: devbox.v1.OpenStreamRequest.create_terminal:type_name -> devbox.v1.CreateTerminalRequest
+	76,  // 68: devbox.v1.OpenStreamRequest.start_browser:type_name -> devbox.v1.StartBrowserRequest
+	54,  // 69: devbox.v1.OpenStreamRequest.requested_by:type_name -> devbox.v1.Principal
+	2,   // 70: devbox.v1.OpenStreamResponse.kind:type_name -> devbox.v1.StreamKind
+	77,  // 71: devbox.v1.OpenStreamResponse.expires_at:type_name -> google.protobuf.Timestamp
+	78,  // 72: devbox.v1.OpenStreamResponse.terminal:type_name -> devbox.v1.TerminalInfo
+	79,  // 73: devbox.v1.OpenStreamResponse.browser:type_name -> devbox.v1.BrowserInfo
+	3,   // 74: devbox.v1.Control.CreateInstance:input_type -> devbox.v1.CreateInstanceRequest
+	6,   // 75: devbox.v1.Control.StartFromSnapshot:input_type -> devbox.v1.StartFromSnapshotRequest
+	7,   // 76: devbox.v1.Control.CancelInstance:input_type -> devbox.v1.InstanceActionRequest
+	7,   // 77: devbox.v1.Control.SuspendInstance:input_type -> devbox.v1.InstanceActionRequest
+	7,   // 78: devbox.v1.Control.ResumeInstance:input_type -> devbox.v1.InstanceActionRequest
+	11,  // 79: devbox.v1.Control.SnapshotInstance:input_type -> devbox.v1.SnapshotInstanceRequest
+	13,  // 80: devbox.v1.Control.DeleteSnapshot:input_type -> devbox.v1.DeleteSnapshotRequest
+	15,  // 81: devbox.v1.Control.SetAgentBilling:input_type -> devbox.v1.SetAgentBillingRequest
+	17,  // 82: devbox.v1.Control.SetConsoleSignIn:input_type -> devbox.v1.SetConsoleSignInRequest
+	9,   // 83: devbox.v1.Control.RebaseInstance:input_type -> devbox.v1.RebaseInstanceRequest
+	20,  // 84: devbox.v1.Control.CreateThread:input_type -> devbox.v1.CreateThreadRequest
+	22,  // 85: devbox.v1.Control.ListThreads:input_type -> devbox.v1.ListThreadsRequest
+	24,  // 86: devbox.v1.Control.ImportThread:input_type -> devbox.v1.ImportThreadRequest
+	25,  // 87: devbox.v1.Control.SeedAgentSession:input_type -> devbox.v1.SeedAgentSessionRequest
+	27,  // 88: devbox.v1.Control.ResumeThread:input_type -> devbox.v1.ResumeThreadRequest
+	28,  // 89: devbox.v1.Control.CloseThread:input_type -> devbox.v1.ThreadActionRequest
+	28,  // 90: devbox.v1.Control.DeleteThread:input_type -> devbox.v1.ThreadActionRequest
+	30,  // 91: devbox.v1.Control.ForkThread:input_type -> devbox.v1.ForkThreadRequest
+	31,  // 92: devbox.v1.Control.Prompt:input_type -> devbox.v1.PromptRequest
+	34,  // 93: devbox.v1.Control.CancelPrompt:input_type -> devbox.v1.CancelPromptRequest
+	36,  // 94: devbox.v1.Control.UpdateQueuedPrompt:input_type -> devbox.v1.UpdateQueuedPromptRequest
+	38,  // 95: devbox.v1.Control.SetThreadConfigOption:input_type -> devbox.v1.SetThreadConfigOptionRequest
+	40,  // 96: devbox.v1.Control.RespondInteraction:input_type -> devbox.v1.RespondInteractionRequest
+	42,  // 97: devbox.v1.Control.ListCommands:input_type -> devbox.v1.ListCommandsRequest
+	44,  // 98: devbox.v1.Control.GetTimeline:input_type -> devbox.v1.GetTimelineRequest
+	46,  // 99: devbox.v1.Control.GetSessions:input_type -> devbox.v1.GetSessionsRequest
+	48,  // 100: devbox.v1.Control.SetInstanceLeases:input_type -> devbox.v1.SetInstanceLeasesRequest
+	80,  // 101: devbox.v1.Control.AddRepository:input_type -> devbox.v1.AddRepositoryRequest
+	81,  // 102: devbox.v1.Control.ListRepositories:input_type -> devbox.v1.ListRepositoriesRequest
+	82,  // 103: devbox.v1.Control.ListFiles:input_type -> devbox.v1.ListFilesRequest
+	83,  // 104: devbox.v1.Control.ReadFile:input_type -> devbox.v1.ReadFileRequest
+	84,  // 105: devbox.v1.Control.ListPlans:input_type -> devbox.v1.ListPlansRequest
+	85,  // 106: devbox.v1.Control.WriteFile:input_type -> devbox.v1.WriteFileRequest
+	86,  // 107: devbox.v1.Control.GetChanges:input_type -> devbox.v1.GetChangesRequest
+	87,  // 108: devbox.v1.Control.PreparePullRequest:input_type -> devbox.v1.PreparePullRequestRequest
+	50,  // 109: devbox.v1.Control.OpenStream:input_type -> devbox.v1.OpenStreamRequest
+	52,  // 110: devbox.v1.Control.InvalidateAllowlist:input_type -> devbox.v1.InvalidateAllowlistRequest
+	6,   // 111: devbox.v1.Control.CreateAgentRunInstance:input_type -> devbox.v1.StartFromSnapshotRequest
+	4,   // 112: devbox.v1.Control.CreateInstance:output_type -> devbox.v1.CreateInstanceResponse
+	4,   // 113: devbox.v1.Control.StartFromSnapshot:output_type -> devbox.v1.CreateInstanceResponse
+	8,   // 114: devbox.v1.Control.CancelInstance:output_type -> devbox.v1.InstanceActionResponse
+	8,   // 115: devbox.v1.Control.SuspendInstance:output_type -> devbox.v1.InstanceActionResponse
+	8,   // 116: devbox.v1.Control.ResumeInstance:output_type -> devbox.v1.InstanceActionResponse
+	12,  // 117: devbox.v1.Control.SnapshotInstance:output_type -> devbox.v1.SnapshotInstanceResponse
+	14,  // 118: devbox.v1.Control.DeleteSnapshot:output_type -> devbox.v1.DeleteSnapshotResponse
+	16,  // 119: devbox.v1.Control.SetAgentBilling:output_type -> devbox.v1.SetAgentBillingResponse
+	18,  // 120: devbox.v1.Control.SetConsoleSignIn:output_type -> devbox.v1.SetConsoleSignInResponse
+	10,  // 121: devbox.v1.Control.RebaseInstance:output_type -> devbox.v1.RebaseInstanceResponse
+	21,  // 122: devbox.v1.Control.CreateThread:output_type -> devbox.v1.ThreadResponse
+	23,  // 123: devbox.v1.Control.ListThreads:output_type -> devbox.v1.ListThreadsResponse
+	21,  // 124: devbox.v1.Control.ImportThread:output_type -> devbox.v1.ThreadResponse
+	26,  // 125: devbox.v1.Control.SeedAgentSession:output_type -> devbox.v1.SeedAgentSessionResponse
+	21,  // 126: devbox.v1.Control.ResumeThread:output_type -> devbox.v1.ThreadResponse
+	21,  // 127: devbox.v1.Control.CloseThread:output_type -> devbox.v1.ThreadResponse
+	29,  // 128: devbox.v1.Control.DeleteThread:output_type -> devbox.v1.DeleteThreadResponse
+	21,  // 129: devbox.v1.Control.ForkThread:output_type -> devbox.v1.ThreadResponse
+	33,  // 130: devbox.v1.Control.Prompt:output_type -> devbox.v1.PromptResponse
+	35,  // 131: devbox.v1.Control.CancelPrompt:output_type -> devbox.v1.CancelPromptResponse
+	37,  // 132: devbox.v1.Control.UpdateQueuedPrompt:output_type -> devbox.v1.UpdateQueuedPromptResponse
+	39,  // 133: devbox.v1.Control.SetThreadConfigOption:output_type -> devbox.v1.SetThreadConfigOptionResponse
+	41,  // 134: devbox.v1.Control.RespondInteraction:output_type -> devbox.v1.RespondInteractionResponse
+	43,  // 135: devbox.v1.Control.ListCommands:output_type -> devbox.v1.ListCommandsResponse
+	45,  // 136: devbox.v1.Control.GetTimeline:output_type -> devbox.v1.GetTimelineResponse
+	47,  // 137: devbox.v1.Control.GetSessions:output_type -> devbox.v1.GetSessionsResponse
+	49,  // 138: devbox.v1.Control.SetInstanceLeases:output_type -> devbox.v1.SetInstanceLeasesResponse
+	88,  // 139: devbox.v1.Control.AddRepository:output_type -> devbox.v1.AddRepositoryResponse
+	89,  // 140: devbox.v1.Control.ListRepositories:output_type -> devbox.v1.ListRepositoriesResponse
+	90,  // 141: devbox.v1.Control.ListFiles:output_type -> devbox.v1.ListFilesResponse
+	91,  // 142: devbox.v1.Control.ReadFile:output_type -> devbox.v1.ReadFileResponse
+	92,  // 143: devbox.v1.Control.ListPlans:output_type -> devbox.v1.ListPlansResponse
+	93,  // 144: devbox.v1.Control.WriteFile:output_type -> devbox.v1.WriteFileResponse
+	94,  // 145: devbox.v1.Control.GetChanges:output_type -> devbox.v1.GetChangesResponse
+	95,  // 146: devbox.v1.Control.PreparePullRequest:output_type -> devbox.v1.PreparePullRequestResponse
+	51,  // 147: devbox.v1.Control.OpenStream:output_type -> devbox.v1.OpenStreamResponse
+	53,  // 148: devbox.v1.Control.InvalidateAllowlist:output_type -> devbox.v1.InvalidateAllowlistResponse
+	4,   // 149: devbox.v1.Control.CreateAgentRunInstance:output_type -> devbox.v1.CreateInstanceResponse
+	112, // [112:150] is the sub-list for method output_type
+	74,  // [74:112] is the sub-list for method input_type
+	74,  // [74:74] is the sub-list for extension type_name
+	74,  // [74:74] is the sub-list for extension extendee
+	0,   // [0:74] is the sub-list for field type_name
 }
 
 func init() { file_devbox_v1_control_proto_init() }
@@ -4085,7 +4380,7 @@ func file_devbox_v1_control_proto_init() {
 	file_devbox_v1_common_proto_init()
 	file_devbox_v1_acp_proto_init()
 	file_devbox_v1_workspace_proto_init()
-	file_devbox_v1_control_proto_msgTypes[37].OneofWrappers = []any{
+	file_devbox_v1_control_proto_msgTypes[41].OneofWrappers = []any{
 		(*GetTimelineRequest_AfterPosition)(nil),
 		(*GetTimelineRequest_BeforePosition)(nil),
 	}
@@ -4095,7 +4390,7 @@ func file_devbox_v1_control_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_devbox_v1_control_proto_rawDesc), len(file_devbox_v1_control_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   47,
+			NumMessages:   51,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -25,13 +25,16 @@ defmodule Console.GraphQl.Deployments.Devbox do
   ecto_enum :pull_request_source, PullRequest.Source
   ecto_enum :devbox_cloud_provider, Devbox.CloudProvider
   ecto_enum :devbox_autonomy, Devbox.Autonomy
+  ecto_enum :devbox_update_mode, Devbox.UpdateMode
+  ecto_enum :devbox_rebase_state, DevboxInstance.RebaseState
   ecto_enum :agent_credential_provider, AgentCredential.Provider
   ecto_enum :agent_credential_kind, AgentCredential.Kind
   ecto_enum :agent_credential_status, AgentCredential.Status
 
   enum :devbox_billing_mode do
     value :proxy, description: "billed through the Plural AI proxy against the workbench budget"
-    value :subscription, description: "billed to the instance owner's linked subscription"
+    value :subscription, description: "billed to the instance owner's personal account"
+    value :api_key, description: "billed directly to the owner's Gemini API key"
   end
 
   enum :devbox_thread_stage do
@@ -50,6 +53,7 @@ defmodule Console.GraphQl.Deployments.Devbox do
     value :terminal
     value :vnc
     value :preview
+    value :agy_login
   end
 
   enum :devbox_snippet_format do
@@ -112,6 +116,12 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :image,                :string, description: "the box image as specified on the DevboxRunner"
     field :resolved_image,       :string, description: "the image pinned by digest"
     field :template_revision,    :string, description: "the golden template revision instances boot from"
+    field :revision,             :integer, description: "the number of the template revision, which instances report as theirs"
+    field :runtime_image,        :string, description: "the runtime sidecar image, pinned by digest, that delivers devbox-daemon"
+    field :daemon_version,       :string, description: "the devbox-daemon version of the runtime image"
+    field :update_mode,          :devbox_update_mode, description: "how instances move to a new template revision"
+    field :update_force_after,   :integer,
+      description: "seconds after a revision becomes current that instances still behind it are restarted, even in use"
     field :status,               :devbox_status
     field :resources,            :json, description: "the resources for each instance"
     field :allowed_repositories, list_of(:string), description: "repositories instances may check out, all if unset"
@@ -233,6 +243,9 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :status,            :devbox_status
     field :resolved_image,    :string
     field :template_revision, :string
+    field :revision,          :integer
+    field :runtime_image,     :string
+    field :daemon_version,    :string
     field :conditions,        list_of(:devbox_condition_attributes)
   end
 
@@ -262,9 +275,9 @@ defmodule Console.GraphQl.Deployments.Devbox do
 
   input_object :agent_credential_attributes do
     field :kind,            non_null(:agent_credential_kind)
-    field :secret,          non_null(:string), description: "the setup-token, auth.json contents or access token, write-only"
+    field :secret,          non_null(:string), description: "the setup token, auth.json contents, access token or Gemini API key, write-only"
     field :label,           :string
-    field :expires_at,      :datetime, description: "when the access token expires, for expiry warnings"
+    field :expires_at,      :datetime, description: "when to warn about expiration and stop delivering a Gemini API key"
     field :default_billing, :boolean, description: "bill new instances' agents of this provider to it by default"
   end
 
@@ -312,6 +325,13 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :image,                :string
     field :resolved_image,       :string
     field :template_revision,    :string
+    field :revision,             :integer, description: "the number of the template revision new instances start from"
+    field :runtime_image,        :string, description: "the runtime sidecar image, pinned by digest, that delivers devbox-daemon"
+    field :daemon_version,       :string, description: "the devbox-daemon version new and updated instances run"
+    field :update_mode,          :devbox_update_mode,
+      description: "on_resume moves an outdated instance to the current revision when it is next resumed, on_idle also once it's idle; the devbox-gateway applies it"
+    field :update_force_after,   :integer,
+      description: "seconds after a revision becomes current that the gateway restarts instances still behind it, even in use; unset never forces"
     field :status,               :devbox_status
     field :resources,            :map
     field :allowed_repositories, list_of(:string)
@@ -338,6 +358,9 @@ defmodule Console.GraphQl.Deployments.Devbox do
 
     @desc "the box's workload identity issuer and how to trust it from cloud accounts"
     field :workload_identity, :devbox_workload_identity, resolve: &Deployments.devbox_workload_identity/3
+
+    @desc "how many live instances are behind the box's current template revision"
+    field :outdated_instances, :integer, resolve: &Deployments.devbox_outdated_instances/3
 
     timestamps()
   end
@@ -478,9 +501,27 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :status_reason,       :string
     field :template_revision,   :string
     field :image_digest,        :string
+    field :daemon_version,      :string, description: "the devbox-daemon version the instance runs"
+    field :outdated,            :boolean,
+      description: "whether the box has a newer template revision (a new image or daemon) than the instance runs",
+      resolve: dataloader(Deployments, :devbox, callback: fn devbox, inst, _ -> {:ok, DevboxInstance.outdated?(%{inst | devbox: devbox})} end)
+    field :rebase_state,        :devbox_rebase_state, description: "the outcome of the last update to another template revision"
+    field :rebase_error,        :string, description: "why the last update failed; the instance was returned to the revision it had"
+    field :rebase_revision,     :string, description: "the revision the last update was to"
+    field :last_rebased_at,     :datetime
+    field :update_deadline_at,  :datetime,
+      description: "when the runner's forced update (forceAfter) will restart this instance; its processes and anything outside the home directory are lost"
     field :restore_fidelity,    :devbox_snapshot_fidelity,
       description: "filesystem if the box's template changed since the snapshot, so the instance cold-boots"
     field :foreground_state,    :devbox_foreground_state, description: "requires_action if any thread needs you"
+    field :needs_review,        :boolean,
+      description: "whether a thread is waiting on a person: a permission request or question, or a workbench MCP approval",
+      resolve: &Console.GraphQl.Resolvers.DevboxReviewLoader.resolve/3
+    field :console_sign_in,     :boolean,
+      description: "whether the owner lets a console sign-in made inside the box reach console as themselves"
+    field :agent_run_id,        :id,
+      description: "the agent run (e.g. a workbench job's) that started this instance, if one did",
+      resolve: fn instance, _, _ -> {:ok, instance.managed_run_id} end
     field :running_threads,     :integer
     field :waiting_threads,     :integer
     field :keep_awake_until,    :datetime
@@ -508,6 +549,8 @@ defmodule Console.GraphQl.Deployments.Devbox do
       resolve: &Deployments.devbox_mcp_tools/3
 
     field :workbench,     :workbench, resolve: dataloader(Deployments)
+    field :pull_requests, list_of(:pull_request), resolve: dataloader(Deployments),
+      description: "pull requests the instance's agents opened"
     field :devbox,        :devbox, resolve: dataloader(Deployments)
     field :snapshot,      :devbox_snapshot, resolve: dataloader(Deployments)
     field :user,          :user, resolve: dataloader(User)
@@ -541,7 +584,7 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :adapter_name,     :string
     field :adapter_version,  :string
     field :capabilities,     :map
-    field :billing,          :string, description: "proxy or subscription"
+    field :billing,          :string, description: "proxy, subscription or api_key"
   end
 
   object :devbox_agent_billing do
@@ -618,7 +661,7 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :diff_truncated, :boolean
   end
 
-  @desc "A linked coding agent subscription.  The secret is write-only and never returned."
+  @desc "A linked coding agent subscription or API key. The secret is write-only."
   object :agent_credential do
     field :id,                non_null(:id)
     field :provider,          non_null(:agent_credential_provider)
@@ -1117,6 +1160,14 @@ defmodule Console.GraphQl.Deployments.Devbox do
   end
 
   object :devbox_queries do
+    @desc "Your live devbox instances with a thread waiting on you: a permission request, question or workbench MCP approval"
+    connection field :devbox_reviews, node_type: :devbox_instance do
+      middleware Authenticated
+      middleware Scope, resource: :workbench, action: :read
+
+      resolve &Deployments.list_devbox_reviews/2
+    end
+
     connection field :devboxes, node_type: :devbox do
       middleware Authenticated
       middleware Scope, resource: :workbench, action: :read
@@ -1255,7 +1306,7 @@ defmodule Console.GraphQl.Deployments.Devbox do
       resolve &Deployments.devbox_changes/2
     end
 
-    @desc "Your linked coding agent subscriptions"
+    @desc "Your linked coding agent subscriptions and API keys"
     field :agent_credentials, list_of(:agent_credential) do
       middleware Authenticated
 
@@ -1331,6 +1382,15 @@ defmodule Console.GraphQl.Deployments.Devbox do
       arg :id, non_null(:id)
 
       resolve &Deployments.resume_devbox_instance/2
+    end
+
+    @desc "Moves an outdated instance to its box's current template revision. A running instance restarts: its processes and anything outside the home directory are lost, the home directory and threads are kept"
+    field :rebase_devbox_instance, :devbox_instance do
+      middleware Authenticated
+      middleware Scope, resource: :workbench, action: :write
+      arg :id, non_null(:id)
+
+      resolve &Deployments.rebase_devbox_instance/2
     end
 
     @desc "Marks you as viewing an instance (call about every 30s while its tab is visible), which keeps it awake and resumes it if suspended"
@@ -1562,7 +1622,20 @@ defmodule Console.GraphQl.Deployments.Devbox do
       resolve &Deployments.set_devbox_agent_billing/2
     end
 
-    @desc "Links (or relinks) your coding agent subscription, verifying it once with the vendor"
+    @desc """
+    Lets (or stops) a console sign-in made inside your instance's box reach console as you, instead of egress
+    replacing it with the instance's narrow console credential.  Agents in the box can then act as you in console.
+    """
+    field :set_devbox_console_sign_in, :devbox_instance do
+      middleware Authenticated
+      middleware Scope, resource: :workbench, action: :write
+      arg :instance_id, non_null(:id)
+      arg :enabled,     non_null(:boolean)
+
+      resolve &Deployments.set_devbox_console_sign_in/2
+    end
+
+    @desc "Verifies and saves your coding agent subscription or API key"
     field :link_agent_credential, :agent_credential do
       middleware Authenticated
       arg :attributes, non_null(:agent_credential_attributes)
@@ -1588,6 +1661,17 @@ defmodule Console.GraphQl.Deployments.Devbox do
   end
 
   object :devbox_subscriptions do
+    @desc """
+    Changes to your own devbox instances, for keeping `devboxReviews` current: each comes with the instance's
+    `needsReview`, so a client refetches only when an instance starts or stops waiting on you
+    """
+    field :devbox_review_delta, :devbox_instance_delta do
+      config fn
+        _, %{context: %{current_user: %{id: uid}}} when is_binary(uid) -> {:ok, topic: Console.Devboxes.review_topic(uid)}
+        _, _ -> {:error, "forbidden"}
+      end
+    end
+
     field :devbox_instance_status_delta, :devbox_instance_delta do
       arg :id,           :id
       arg :workbench_id, :id
@@ -1597,9 +1681,11 @@ defmodule Console.GraphQl.Deployments.Devbox do
           with {:ok, inst} <- Deployments.devbox_instance(%{id: id}, ctx),
             do: {:ok, topic: "devbox_instances:#{inst.id}"}
 
-        %{workbench_id: wid}, ctx when is_binary(wid) ->
-          with {:ok, _} <- Deployments.workbench(%{id: wid}, ctx),
-            do: {:ok, topic: "workbenches:#{wid}:devbox_instances"}
+        %{workbench_id: wid}, %{context: %{current_user: %{id: uid}}} = ctx when is_binary(wid) and is_binary(uid) ->
+          with {:ok, _} <- Deployments.workbench(%{id: wid}, ctx) do
+            topic = "workbenches:#{wid}:devbox_instances"
+            {:ok, topic: [topic, "#{topic}:#{uid}"]}
+          end
 
         _, _ ->
           {:error, "Must specify either id or workbench_id"}

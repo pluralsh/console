@@ -5,10 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/samber/lo"
 
 	"google.golang.org/protobuf/types/known/durationpb"
 	corev1 "k8s.io/api/core/v1"
@@ -31,10 +35,22 @@ type Runner struct {
 	Revision    int64
 	GoldenTag   string
 	ImageDigest string
-	// HomeStorage is where the current revision keeps homes.
-	HomeStorage v1alpha1.DevboxHomeStorage
+	// DaemonVersion is the devbox-daemon of Revision's runtime sidecar; empty when the daemon is the image's own.
+	DaemonVersion string
+	// Home is the current revision's home volume.
+	Home Home
+	// Agents are the agents the current revision installs; nil for revisions that didn't record them.
+	Agents []v1alpha1.DevboxAgentType
 	// Revisions maps every revision that still exists to its template and golden tag.
 	Revisions map[int64]RunnerRevision
+	// UpdateOnResume is the runner's instance update policy: a suspended instance behind Revision moves to it
+	// when it is resumed. UpdateOnIdle (which implies it) also moves a running one once it's idle.
+	UpdateOnResume bool
+	UpdateOnIdle   bool
+	// ForceAfter is how long after Revision became ready instances behind it are moved even while in use; zero
+	// never forces. RevisionReady is when that was.
+	ForceAfter    time.Duration
+	RevisionReady time.Time
 
 	AllowedRepositories []string
 	// Repositories are the URLs golden boots preclone; instances refetch them on boot.
@@ -56,9 +72,94 @@ type Runner struct {
 }
 
 type RunnerRevision struct {
-	Template    string
-	GoldenTag   string
-	HomeStorage v1alpha1.DevboxHomeStorage
+	Template      string
+	GoldenTag     string
+	Home          Home
+	Image         string
+	AgyAdapterPin *string
+}
+
+// Home is a revision's home volume: a durable dir in the instance's snapshots (Storage Snapshot), or an external
+// volume of a StorageClass.
+type Home struct {
+	Storage v1alpha1.DevboxHomeStorage
+	// Class and Bytes are an external home's StorageClass and capacity. Class is empty for revisions from before
+	// the runner-wide class, which had a class of their own.
+	Class string
+	Bytes int64
+	// Seed is the seed of the revision's golden home, which new instances' homes are cloned from.
+	Seed string
+}
+
+// sameVolume reports whether Substrate sees the two homes as the same template volume, which it requires to move
+// an actor between templates.
+func (h Home) sameVolume(o Home) bool {
+	if !h.Storage.External() && !o.Storage.External() {
+		return true
+	}
+	return h.Storage == o.Storage && h.Class != "" && h.Class == o.Class && h.Bytes == o.Bytes
+}
+
+// revisionTarget is a revision an instance can be moved to.
+type revisionTarget struct {
+	revision      int64
+	template      string
+	imageDigest   string
+	daemonVersion string
+	home          Home
+	agents        []v1alpha1.DevboxAgentType
+}
+
+// errHomeNotMovable is moving an instance to a revision whose home is another volume than the instance's: another
+// storage, StorageClass or size, or a revision from before external homes had one class for every revision.
+// Substrate refuses to move an actor to a template with other volumes.
+var errHomeNotMovable = errors.New("its home volume differs between the revisions (storage, StorageClass or size), so it can't move; create a new instance to use the new revision")
+
+// errAgentRemoved is moving an instance to a revision that doesn't install an agent the instance was created with,
+// which its threads may use.
+var errAgentRemoved = errors.New("the new revision doesn't install an agent it uses")
+
+// errAgyChanged is moving an instance between revisions whose Antigravity installation differs. Golden boot
+// installs agy into the home, which a moved instance keeps, so it would keep the old revision's agy.
+var errAgyChanged = errors.New("the Antigravity installation differs between the revisions and lives in its home, so it can't move; create a new instance to use the new revision")
+
+// agyChanged reports whether golden boot installs Antigravity differently on the two revisions: another image (its
+// bundled installer or BYOD CLI) or another adapter pin, when either installs it. Starting from a snapshot of
+// another revision is refused the same way.
+func agyChanged(from, to RunnerRevision) bool {
+	return (from.AgyAdapterPin != nil || to.AgyAdapterPin != nil) &&
+		(from.Image != to.Image || !reflect.DeepEqual(from.AgyAdapterPin, to.AgyAdapterPin))
+}
+
+// movable reports whether an instance on revision from with the agents it was created with can move to to:
+// Substrate only moves an actor between templates with the same volumes, and its threads keep their agents.
+func (r *Runner) movable(from int64, agents []*devboxv1.AgentLaunch, to revisionTarget) error {
+	if !r.Revisions[from].Home.sameVolume(to.home) {
+		return errHomeNotMovable
+	}
+	if agyChanged(r.Revisions[from], r.Revisions[to.revision]) {
+		return errAgyChanged
+	}
+	for _, a := range agents {
+		if name := v1alpha1.DevboxAgentType(a.GetAgent().Name()); to.agents != nil && !slices.Contains(to.agents, name) {
+			return fmt.Errorf("%w (%s), so it can't move; create a new instance to use the new revision", errAgentRemoved, name)
+		}
+	}
+	return nil
+}
+
+// target resolves the revision instances move to, which is the runner's current one; revision is zero or names
+// it. A newer revision hasn't passed its probe, and an older one would undo an update (and the onResume policy
+// would move the instance forward again).
+func (r *Runner) target(revision int64) (revisionTarget, error) {
+	if r.Revision == 0 || r.Template == "" {
+		return revisionTarget{}, fmt.Errorf("%w: %s", ErrRunnerNotReady, r.Name)
+	}
+	if revision != 0 && revision != r.Revision {
+		return revisionTarget{}, fmt.Errorf("devbox runner %s serves revision %d, instances can't be moved to revision %d", r.Name, r.Revision, revision)
+	}
+	return revisionTarget{revision: r.Revision, template: r.Template, imageDigest: r.ImageDigest, daemonVersion: r.DaemonVersion,
+		home: r.Home, agents: r.Agents}, nil
 }
 
 // ErrRunnerNotReady means the runner has no ready revision to start instances from.
@@ -224,6 +325,49 @@ func (k *KubeRunners) Invalidate(name string) {
 	delete(k.cache, name)
 }
 
+// setUpdatePolicy reads the runner's spec.instanceUpdatePolicy (see runUpdatePolicy).
+func (r *Runner) setUpdatePolicy(obj *v1alpha1.DevboxRunner) {
+	mode := obj.InstanceUpdateMode()
+	r.UpdateOnResume = mode != v1alpha1.DevboxInstanceUpdateManual
+	r.UpdateOnIdle = mode == v1alpha1.DevboxInstanceUpdateOnIdle
+	if p := obj.Spec.InstanceUpdatePolicy; p != nil && p.ForceAfter != nil {
+		r.ForceAfter = p.ForceAfter.Duration
+	}
+}
+
+// setRevisions records the runner's revisions, and what new instances start from out of the current one (Revision).
+func (r *Runner) setRevisions(revs []v1alpha1.DevboxRevision) {
+	for _, rev := range revs {
+		home := homeOf(rev)
+		r.Revisions[rev.Revision] = RunnerRevision{
+			Template: rev.Name, GoldenTag: deref(rev.GoldenTag), Home: home,
+			Image: rev.Image, AgyAdapterPin: rev.AgyAdapterPin,
+		}
+		if rev.Revision == r.Revision {
+			r.setCurrent(rev, home)
+		}
+	}
+}
+
+func (r *Runner) setCurrent(rev v1alpha1.DevboxRevision, home Home) {
+	r.GoldenTag = deref(rev.GoldenTag)
+	r.DaemonVersion = deref(rev.DaemonVersion)
+	r.Home = home
+	r.Agents = rev.Agents
+	// revisions from before readyAt count from their creation
+	if t := lo.FromPtr(rev.ReadyAt); !t.IsZero() {
+		r.RevisionReady = t.Time
+	} else if t := lo.FromPtr(rev.CreatedAt); !t.IsZero() {
+		r.RevisionReady = t.Time
+	}
+	if r.Template == "" {
+		r.Template = rev.Name
+	}
+	if d := digestOf(rev.Image); d != "" {
+		r.ImageDigest = d
+	}
+}
+
 // RunnerFromCRD converts a DevboxRunner.
 func RunnerFromCRD(obj *v1alpha1.DevboxRunner) *Runner {
 	st := obj.Status
@@ -236,23 +380,11 @@ func RunnerFromCRD(obj *v1alpha1.DevboxRunner) *Runner {
 		Revisions:           map[int64]RunnerRevision{},
 		AllowedRepositories: obj.Spec.AllowedRepositories,
 	}
+	r.setUpdatePolicy(obj)
 	if st.TemplateRevision != nil {
 		r.Revision = *st.TemplateRevision
 	}
-	for _, rev := range st.Revisions {
-		home := deref(rev.HomeStorage)
-		r.Revisions[rev.Revision] = RunnerRevision{Template: rev.Name, GoldenTag: deref(rev.GoldenTag), HomeStorage: home}
-		if rev.Revision == r.Revision {
-			r.GoldenTag = deref(rev.GoldenTag)
-			r.HomeStorage = home
-			if r.Template == "" {
-				r.Template = rev.Name
-			}
-			if d := digestOf(rev.Image); d != "" {
-				r.ImageDigest = d
-			}
-		}
-	}
+	r.setRevisions(st.Revisions)
 	for _, repo := range obj.Spec.EffectiveRepositories() {
 		r.Repositories = append(r.Repositories, repo.URL)
 	}
@@ -358,4 +490,12 @@ func digestOf(image string) string {
 		return d
 	}
 	return ""
+}
+
+func homeOf(rev v1alpha1.DevboxRevision) Home {
+	h := Home{Storage: deref(rev.HomeStorage), Class: deref(rev.HomeStorageClass), Seed: deref(rev.HomeSeed)}
+	if rev.HomeSize != nil {
+		h.Bytes = rev.HomeSize.Value()
+	}
+	return h
 }

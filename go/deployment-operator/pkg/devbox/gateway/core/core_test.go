@@ -26,6 +26,8 @@ import (
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/actors"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/egress"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/homes"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/probe"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/substrate/ateapi"
 )
 
@@ -1015,7 +1017,7 @@ func TestCompleteAfterBackstopLosesToResume(t *testing.T) {
 	h.clock.advance(15 * 24 * time.Hour)
 	inst.op.Lock()
 	h.g.backstops(context.Background())
-	_, err := h.g.resumeLocked(context.Background(), inst)
+	_, err := h.g.resumeLocked(context.Background(), inst, true)
 	inst.op.Unlock()
 	if err != nil {
 		t.Fatal(err)
@@ -1214,6 +1216,48 @@ func TestSetInstanceLeasesClampsAndRelays(t *testing.T) {
 	}
 }
 
+// A relay goes through the router, which resumes a suspended actor: it waits for a lifecycle operation, or one that
+// raced a suspend would wake the instance right after it.
+func TestSetInstanceLeasesRelaysAfterAnOperation(t *testing.T) {
+	relayed := func(h *harness) int {
+		h.daemon.mu.Lock()
+		defer h.daemon.mu.Unlock()
+		return len(h.daemon.leases)
+	}
+
+	t.Run("relayed once it ends with the instance running", func(t *testing.T) {
+		h := newHarness(t, nil)
+		inst := h.running("inst-1")
+		inst.op.Lock()
+		_, err := h.g.SetInstanceLeases(context.Background(), &devboxv1.SetInstanceLeasesRequest{InstanceId: "inst-1", Generation: 1})
+		during := relayed(h)
+		inst.op.Unlock() // before any Fatal: the waiting relay would block the harness's shutdown
+		if err != nil {
+			t.Fatal(err)
+		}
+		if during != 0 {
+			t.Fatalf("relayed %d lease sets during an operation", during)
+		}
+		h.eventually("leases relayed", func() bool { return relayed(h) == 1 })
+	})
+
+	t.Run("dropped once the instance is suspended or has newer leases", func(t *testing.T) {
+		h := newHarness(t, nil)
+		inst := h.running("inst-1")
+		if _, err := h.g.SetInstanceLeases(context.Background(), &devboxv1.SetInstanceLeasesRequest{InstanceId: "inst-1", Generation: 2}); err != nil {
+			t.Fatal(err)
+		}
+		before := relayed(h)
+		if resp := h.g.relayLeases(context.Background(), inst, 1); resp != nil || relayed(h) != before {
+			t.Fatal("relayed replaced leases")
+		}
+		h.suspended(inst)
+		if resp := h.g.relayLeases(context.Background(), inst, 2); resp != nil || relayed(h) != before {
+			t.Fatal("relayed leases to a suspended instance")
+		}
+	})
+}
+
 func TestSnapshotAndStartFromSnapshot(t *testing.T) {
 	h := newHarness(t, nil)
 	h.g.cfg.EgressAuthzRegistered = true
@@ -1281,14 +1325,35 @@ func TestSnapshotAndStartFromSnapshot(t *testing.T) {
 	}
 }
 
-type fakeSeeds struct {
+// fakeHomes is the JuiceFS controller: seeded maps the volumes it cloned to their seeds, and missing seeds are
+// NotFound.
+type fakeHomes struct {
 	mu      sync.Mutex
 	saved   map[string]string
 	deleted []string
 	failErr error
+	seeded  map[string]string
+	missing bool
 }
 
-func (f *fakeSeeds) SaveSeed(_ context.Context, seedID, volumeID string) error {
+func (f *fakeHomes) ClaimSeed(context.Context, string, string) error { return nil }
+
+func (f *fakeHomes) SeedVolume(_ context.Context, volumeID, seedID string, _ int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.missing {
+		return status.Errorf(codes.NotFound, "the source of volume %s doesn't exist", volumeID)
+	}
+	if f.seeded == nil {
+		f.seeded = map[string]string{}
+	}
+	f.seeded[volumeID] = seedID
+	return nil
+}
+
+func (f *fakeHomes) DeleteVolume(context.Context, string) error { return nil }
+
+func (f *fakeHomes) SaveSeed(_ context.Context, seedID, volumeID string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.failErr != nil {
@@ -1301,18 +1366,21 @@ func (f *fakeSeeds) SaveSeed(_ context.Context, seedID, volumeID string) error {
 	return nil
 }
 
-func (f *fakeSeeds) DeleteSeed(_ context.Context, seedID string) error {
+func (f *fakeHomes) DeleteSeed(_ context.Context, seedID string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.deleted = append(f.deleted, seedID)
 	return nil
 }
 
+var juiceFSHome = Home{Storage: v1alpha1.DevboxHomeJuiceFS, Class: "devbox-juicefs", Bytes: 20 << 30, Seed: "golden.tmpl-uid"}
+
 func TestJuiceFSHomes(t *testing.T) {
 	h := newHarness(t, nil)
-	h.g.deps.Runners.(StaticRunners)[testRunner].HomeStorage = v1alpha1.DevboxHomeJuiceFS
-	seeds := &fakeSeeds{}
+	h.g.deps.Runners.(StaticRunners)[testRunner].Home = juiceFSHome
+	seeds := &fakeHomes{}
 	h.g.deps.Seeds = seeds
+	h.g.deps.Homes = map[v1alpha1.DevboxHomeStorage]homes.Driver{v1alpha1.DevboxHomeJuiceFS: seeds}
 	h.ate.ExternalHomes = true
 	ctx := context.Background()
 
@@ -1324,6 +1392,13 @@ func TestJuiceFSHomes(t *testing.T) {
 	}
 	if actor.GetSourceTag() != nil || !h.ate.Preview(ref.Atespace, ref.Name) {
 		t.Fatalf("the actor must take the template's golden tag with the preview header: source %v", actor.GetSourceTag())
+	}
+	home := "substrate-" + actor.GetMetadata().GetUid() + "-home"
+	seeds.mu.Lock()
+	seeded := maps.Clone(seeds.seeded)
+	seeds.mu.Unlock()
+	if want := map[string]string{home: juiceFSHome.Seed}; !maps.Equal(seeded, want) {
+		t.Fatalf("seeded homes = %v, want %v", seeded, want)
 	}
 
 	snapshot := func(id string) *devboxv1.ReportSnapshotRequest {
@@ -1351,7 +1426,7 @@ func TestJuiceFSHomes(t *testing.T) {
 	seeds.mu.Lock()
 	saved := maps.Clone(seeds.saved)
 	seeds.mu.Unlock()
-	if want := map[string]string{testAtespace + ".tag.snap-snap-1": "substrate-" + actor.GetMetadata().GetUid() + "-home"}; !maps.Equal(saved, want) {
+	if want := map[string]string{testAtespace + ".tag.snap-snap-1": home}; !maps.Equal(saved, want) {
 		t.Fatalf("seeds = %v, want %v", saved, want)
 	}
 
@@ -1382,6 +1457,39 @@ func TestJuiceFSHomes(t *testing.T) {
 	}
 	if _, err := h.g.deps.Actors.GetTag(ctx, actors.Ref{Atespace: testAtespace, Name: "snap-snap-2"}); status.Code(err) != codes.NotFound {
 		t.Fatalf("the failed snapshot's tag is left behind: %v", err)
+	}
+}
+
+// Without the revision's golden home, an instance fails before its first resume instead of crashing on restore.
+func TestJuiceFSHomesNeedTheGoldenHome(t *testing.T) {
+	for name, tc := range map[string]struct {
+		home  Home
+		homes *fakeHomes
+		want  string
+	}{
+		"the seed wasn't captured":  {home: juiceFSHome, homes: &fakeHomes{missing: true}, want: probe.ErrHomeSeedMissing},
+		"the gateway has no driver": {home: juiceFSHome, want: "no JuiceFS controller address"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, nil)
+			h.g.deps.Runners.(StaticRunners)[testRunner].Home = tc.home
+			if tc.homes != nil {
+				h.g.deps.Homes = map[v1alpha1.DevboxHomeStorage]homes.Driver{v1alpha1.DevboxHomeJuiceFS: tc.homes}
+			}
+			h.ate.ExternalHomes = true
+			if _, err := h.g.CreateInstance(context.Background(), &devboxv1.CreateInstanceRequest{InstanceId: "inst-1", RunnerName: testRunner}); err != nil {
+				t.Fatal(err)
+			}
+			inst := h.g.get("inst-1")
+			h.eventually("instance failed", func() bool { return inst.status() == devboxv1.InstanceStatus_INSTANCE_STATUS_FAILED })
+			if msg := inst.record().Message; !strings.Contains(msg, tc.want) {
+				t.Errorf("message = %q, want it to name %q", msg, tc.want)
+			}
+			if a, err := h.g.deps.Actors.GetActor(context.Background(), actors.Ref{Atespace: testAtespace, Name: "dbx-inst-1"}); err == nil &&
+				a.GetStatus().GetState() == ateapi.ActorState_ACTOR_STATE_RUNNING {
+				t.Error("the actor was resumed without its home")
+			}
+		})
 	}
 }
 
@@ -1468,11 +1576,14 @@ func TestRegistrationReconcilesAndHeartbeats(t *testing.T) {
 
 func TestEndpointsScopeWorkbenchMCPToTheInstance(t *testing.T) {
 	g := &Gateway{cfg: Config{WorkbenchMCPURL: "https://console.example.com/mcp/workbench/"}}
-	if got := g.endpoints("wb-1").GetWorkbenchMcpUrl(); got != "https://console.example.com/mcp/workbench/wb-1" {
+	if got := g.endpoints("inst-1", "wb-1").GetWorkbenchMcpUrl(); got != "https://console.example.com/mcp/workbench/devboxes/inst-1" {
 		t.Fatalf("workbench mcp = %q", got)
 	}
-	if got := g.endpoints("").GetWorkbenchMcpUrl(); got != "" {
+	if got := g.endpoints("inst-1", "").GetWorkbenchMcpUrl(); got != "" {
 		t.Fatalf("workbench mcp without a workbench = %q", got)
+	}
+	if got := g.endpoints("", "wb-1").GetWorkbenchMcpUrl(); got != "" {
+		t.Fatalf("workbench mcp without an instance = %q", got)
 	}
 }
 
@@ -1669,11 +1780,14 @@ func TestResumeOutlivesTheCallersDeadline(t *testing.T) {
 func TestZeroFSHomes(t *testing.T) {
 	h := newHarness(t, nil)
 	runner := h.g.deps.Runners.(StaticRunners)[testRunner]
-	runner.HomeStorage = v1alpha1.DevboxHomeZeroFS
-	runner.Revisions[2] = RunnerRevision{Template: "tmpl-r2", GoldenTag: "golden-r2", HomeStorage: v1alpha1.DevboxHomeZeroFS}
-	// The JuiceFS seed client must never see a ZeroFS volume.
-	seeds := &fakeSeeds{failErr: errors.New("not a JuiceFS volume")}
+	home := Home{Storage: v1alpha1.DevboxHomeZeroFS, Class: "devbox-zerofs", Bytes: 20 << 30, Seed: "golden.tmpl-r2-uid"}
+	runner.Home = home
+	runner.Revisions[2] = RunnerRevision{Template: "tmpl-r2", GoldenTag: "golden-r2", Home: home}
+	// The JuiceFS seed client must never see a ZeroFS volume; the ZeroFS driver seeds the home.
+	seeds := &fakeHomes{failErr: errors.New("not a JuiceFS volume")}
+	zerofs := &fakeHomes{}
 	h.g.deps.Seeds = seeds
+	h.g.deps.Homes = map[v1alpha1.DevboxHomeStorage]homes.Driver{v1alpha1.DevboxHomeJuiceFS: seeds, v1alpha1.DevboxHomeZeroFS: zerofs}
 	h.ate.ExternalHomes = true
 	ctx := context.Background()
 
@@ -1685,6 +1799,12 @@ func TestZeroFSHomes(t *testing.T) {
 	}
 	if actor.GetSourceTag() != nil || !h.ate.Preview(ref.Atespace, ref.Name) {
 		t.Fatalf("the actor must take the template's golden tag with the preview header: source %v", actor.GetSourceTag())
+	}
+	zerofs.mu.Lock()
+	seeded := maps.Clone(zerofs.seeded)
+	zerofs.mu.Unlock()
+	if want := map[string]string{"substrate-" + actor.GetMetadata().GetUid() + "-home": home.Seed}; !maps.Equal(seeded, want) {
+		t.Fatalf("ZeroFS homes seeded = %v, want %v", seeded, want)
 	}
 
 	// As after a restart whose adopt couldn't read the runner.
@@ -1722,6 +1842,62 @@ func TestZeroFSHomes(t *testing.T) {
 	})
 	if status.Code(err) != codes.Unimplemented || !strings.Contains(err.Error(), "ZeroFS") {
 		t.Fatalf("StartFromSnapshot = %v, want Unimplemented for ZeroFS homes", err)
+	}
+}
+
+func TestAntigravitySnapshotRestore(t *testing.T) {
+	automatic, pinned := "", "1.5.30"
+	for _, tc := range []struct {
+		name                 string
+		from, to             *string
+		imageChanged, reject bool
+	}{
+		{"added", nil, &automatic, false, true},
+		{"removed", &automatic, nil, false, true},
+		{"changed pin", &automatic, &pinned, false, true},
+		{"changed image", &automatic, &automatic, true, true},
+		{"matching installation", &pinned, &pinned, false, false},
+		{"other agents", nil, nil, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, nil)
+			runner := h.g.deps.Runners.(StaticRunners)[testRunner]
+			obj := &v1alpha1.DevboxRunner{}
+			obj.Status.Revisions = []v1alpha1.DevboxRevision{
+				{Revision: 2, Name: "tmpl-r2", Image: "original", AgyAdapterPin: tc.to},
+				{Revision: 1, Name: "tmpl-r1", Image: "original", AgyAdapterPin: tc.from},
+			}
+			if tc.imageChanged {
+				obj.Status.Revisions[0].Image = "replacement"
+			}
+			runner.Revisions = RunnerFromCRD(obj).Revisions
+			_, err := h.g.StartFromSnapshot(t.Context(), &devboxv1.StartFromSnapshotRequest{
+				Instance: &devboxv1.CreateInstanceRequest{InstanceId: "restore", RunnerName: testRunner},
+				Snapshot: &devboxv1.SnapshotRef{SnapshotId: "old", Tag: testAtespace + "/snap-old", TemplateRevision: 1},
+			})
+			if tc.reject {
+				if status.Code(err) != codes.FailedPrecondition || h.g.get("restore") != nil {
+					t.Fatalf("expected rejection before provisioning, got %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestAntigravityPersonalSnapshot(t *testing.T) {
+	h := newHarness(t, nil)
+	h.running("inst-1")
+	inst := h.g.get("inst-1")
+	for _, mode := range []devboxv1.BillingMode{devboxv1.BillingMode_BILLING_MODE_API_KEY, devboxv1.BillingMode_BILLING_MODE_SUBSCRIPTION} {
+		inst.updateRequest(func(req *devboxv1.CreateInstanceRequest) {
+			req.Agents = []*devboxv1.AgentLaunch{{Agent: devboxv1.AgentType_AGENT_TYPE_AGY, Billing: mode}}
+		})
+		_, err := h.g.SnapshotInstance(t.Context(), &devboxv1.SnapshotInstanceRequest{InstanceId: "inst-1", SnapshotId: "private"})
+		if status.Code(err) != codes.FailedPrecondition {
+			t.Fatalf("personal mode %s snapshot: %v", mode, err)
+		}
 	}
 }
 

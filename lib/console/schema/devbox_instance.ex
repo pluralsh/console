@@ -22,6 +22,7 @@ defmodule Console.Schema.DevboxInstance do
 
   defenum ForegroundState, idle: 0, running: 1, requires_action: 2
   defenum Fidelity, memory: 0, filesystem: 1
+  defenum RebaseState, in_progress: 0, succeeded: 1, failed: 2
 
   @terminal ~w(completed failed cancelled)a
 
@@ -115,12 +116,20 @@ defmodule Console.Schema.DevboxInstance do
     field :repositories,           {:array, :string}
     field :config_options,         :map
     field :agent_billing,          :map
+    # the owner let a console sign-in made inside the box reach console as itself
+    field :console_sign_in,        :boolean, default: false
     field :max_running_threads,    :integer, default: 4
     field :status,                 Status, default: :pending
     field :status_reason,          :string
     field :actor_ref,              :string
     field :template_revision,      :string
     field :image_digest,           :string
+    field :daemon_version,         :string
+    field :rebase_state,           RebaseState
+    field :rebase_error,           :string
+    field :rebase_revision,        :string
+    field :last_rebased_at,        :utc_datetime_usec
+    field :update_deadline_at,     :utc_datetime_usec
     field :restore_fidelity,       Fidelity
     field :foreground_state,       ForegroundState, default: :idle
     field :viewers,                :map
@@ -199,6 +208,15 @@ defmodule Console.Schema.DevboxInstance do
   def can_transition?(same, same), do: true
   def can_transition?(from, to), do: Enum.member?(Map.get(@transitions, from, []), to)
 
+  # Apply before pagination and before joining the workbench inbox. An AGY
+  # entry can also be a legacy billing string. Omitted entries use the proxy.
+  def visible_to(query, %User{id: id}) do
+    from(i in query,
+      where: i.user_id == ^id or
+        fragment("lower(coalesce(? #>> '{agy,billing}', ? ->> 'agy', 'proxy')) = 'proxy'", i.agent_billing, i.agent_billing)
+    )
+  end
+
   def for_workbench(query \\ __MODULE__, workbench_id) do
     from(i in query, where: i.workbench_id == ^workbench_id)
   end
@@ -218,12 +236,49 @@ defmodule Console.Schema.DevboxInstance do
     from(i in query, where: i.status == ^status)
   end
 
+  @doc """
+  Instances on another template revision than the one their box serves.  The gateway reports an instance's revision
+  by number, which is what `Devbox.revision` is (`Devbox.template_revision` is the template's name).  An instance
+  moves to the serving revision or stays where it is, so a different one is an older one.  Nothing is outdated
+  until both sides have reported a number: an instance holds its box's template name from when it is created
+  until the gateway first reports, and a box whose operator predates this doesn't send one.  An agent run's box
+  (`managed_run_id`) is never outdated: moving it would cold-boot it and end the run.
+  """
+  def outdated(query \\ __MODULE__) do
+    from(i in query,
+      join: d in assoc(i, :devbox),
+      as: :outdated_devbox,
+      where: not is_nil(d.revision) and fragment("? ~ '^[0-9]+$'", i.template_revision)
+        and i.template_revision != fragment("?::text", d.revision)
+        # an agent run's box is never moved: a move cold-boots it, ending the run
+        and is_nil(i.managed_run_id)
+    )
+  end
+
+  @doc "Whether the instance is behind the template revision its (preloaded) box serves"
+  @spec outdated?(t) :: boolean
+  def outdated?(%__MODULE__{status: status}) when status in @terminal, do: false
+  def outdated?(%__MODULE__{managed_run_id: run}) when is_binary(run), do: false
+  def outdated?(%__MODULE__{template_revision: rev, devbox: %Devbox{revision: current}})
+    when is_binary(rev) and is_integer(current) do
+    case Integer.parse(rev) do
+      {number, ""} -> number != current
+      _ -> false
+    end
+  end
+  def outdated?(_), do: false
+
   def for_statuses(query \\ __MODULE__, statuses) do
     from(i in query, where: i.status in ^statuses)
   end
 
   # The origin UUID is stamped by the database when the AgentRun binds this instance.
   # An instance with a recorded origin requires the same, still-associated run.
+  @doc "an instance a run can claim: unclaimed, or already that run's"
+  def claimable(query \\ __MODULE__, id, run_id) do
+    from(i in query, where: i.id == ^id and (is_nil(i.managed_run_id) or i.managed_run_id == ^run_id))
+  end
+
   def run_binding(id) do
     from(i in __MODULE__,
       left_join: r in Console.Schema.AgentRun,
@@ -241,6 +296,24 @@ defmodule Console.Schema.DevboxInstance do
 
   def live(query \\ __MODULE__) do
     from(i in query, where: i.status not in ^@terminal)
+  end
+
+  @doc """
+  Instances with a thread waiting on a person, as `needsReview` reports: the daemon says one requires action, or a
+  thread is in `DevboxInstanceSession`'s `:needs_review` stage (a permission request, question or workbench MCP
+  approval pending). The thread check looks up the instance's sessions by their `instance_id` index.
+  """
+  def needing_review(query \\ __MODULE__) do
+    waiting =
+      from(s in Console.Schema.DevboxInstanceSession,
+        where: s.instance_id == parent_as(:instance).id,
+        select: 1
+      )
+      |> Console.Schema.DevboxInstanceSession.for_stages([:needs_review])
+
+    from(i in query, as: :instance,
+      where: i.foreground_state == ^:requires_action or exists(waiting)
+    )
   end
 
   # how long after a thread's summary changes its instance's is rewritten: changes that land meanwhile share it
@@ -338,7 +411,12 @@ defmodule Console.Schema.DevboxInstance do
             status_reason actor_ref template_revision image_digest restore_fidelity foreground_state viewers
             viewer_lease_until viewer_linger_until crashed_at crash_reason keep_awake_until keep_awake_by_id awake_since index_revision status_generation
             lease_generation running_threads waiting_threads started_at suspended_at resume_requested_at completed_at last_activity_at
-            credentials_revoked_at summary short_summary summarized_at next_summary_at workbench_id devbox_id snapshot_id user_id)a
+            credentials_revoked_at summary short_summary summarized_at next_summary_at workbench_id devbox_id snapshot_id user_id
+            daemon_version rebase_state rebase_error rebase_revision last_rebased_at update_deadline_at)a
+
+  @doc "Sets the owner's console sign-in opt-in; deliberately outside `changeset/2`, so only that path changes it"
+  def console_sign_in_changeset(model, enabled) when is_boolean(enabled),
+    do: change(model, console_sign_in: enabled)
 
   def changeset(model, attrs \\ %{}) do
     model
@@ -350,6 +428,7 @@ defmodule Console.Schema.DevboxInstance do
     |> foreign_key_constraint(:devbox_id)
     |> foreign_key_constraint(:snapshot_id)
     |> validate_number(:max_running_threads, greater_than: 0)
+    |> update_change(:rebase_error, &Console.truncate(&1, 2000))
     |> validate_transition()
     |> status_timestamps()
     |> validate_required([:workbench_id, :devbox_id, :agent, :status])

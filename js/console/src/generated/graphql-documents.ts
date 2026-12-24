@@ -1445,6 +1445,19 @@ export const AwaitingReviewWorkbenchActivityFragmentDoc = /*#__PURE__*/ gql`
   }
 }
     ` as unknown as DocumentNode<Types.AwaitingReviewWorkbenchActivityFragment, unknown>;
+export const AwaitingReviewDevboxInstanceFragmentDoc = /*#__PURE__*/ gql`
+    fragment AwaitingReviewDevboxInstance on DevboxInstance {
+  id
+  name
+  shortSummary
+  needsReview
+  lastActivityAt
+  workbench {
+    id
+    name
+  }
+}
+    ` as unknown as DocumentNode<Types.AwaitingReviewDevboxInstanceFragment, unknown>;
 export const ObjectStoreFragmentDoc = /*#__PURE__*/ gql`
     fragment ObjectStore on ObjectStore {
   id
@@ -3572,6 +3585,17 @@ export const ClusterNamespaceUsageFragmentDoc = /*#__PURE__*/ gql`
   storageCost
 }
     ` as unknown as DocumentNode<Types.ClusterNamespaceUsageFragment, unknown>;
+export const DevboxUpdatesFragmentDoc = /*#__PURE__*/ gql`
+    fragment DevboxUpdates on Devbox {
+  id
+  revision
+  runtimeImage
+  daemonVersion
+  updateMode
+  updateForceAfter
+  outdatedInstances
+}
+    ` as unknown as DocumentNode<Types.DevboxUpdatesFragment, unknown>;
 export const DevboxSnapshotFragmentDoc = /*#__PURE__*/ gql`
     fragment DevboxSnapshot on DevboxSnapshot {
   id
@@ -3609,6 +3633,7 @@ export const DevboxInstanceTinyFragmentDoc = /*#__PURE__*/ gql`
   status
   statusReason
   foregroundState
+  needsReview
   runningThreads
   waitingThreads
   keepAwakeUntil
@@ -3620,20 +3645,33 @@ export const DevboxInstanceTinyFragmentDoc = /*#__PURE__*/ gql`
   summary
   shortSummary
   summarizedAt
+  templateRevision
+  daemonVersion
+  outdated
+  rebaseState
+  rebaseError
+  rebaseRevision
+  updateDeadlineAt
   devbox {
     id
     name
     browser
+    revision
+    daemonVersion
   }
   user {
     id
     name
     email
+    profile
+  }
+  pullRequests {
+    ...PullRequestBasic
   }
   insertedAt
   updatedAt
 }
-    ` as unknown as DocumentNode<Types.DevboxInstanceTinyFragment, unknown>;
+    ${PullRequestBasicFragmentDoc}` as unknown as DocumentNode<Types.DevboxInstanceTinyFragment, unknown>;
 export const DevboxAgentBillingFragmentDoc = /*#__PURE__*/ gql`
     fragment DevboxAgentBilling on DevboxAgentBilling {
   agent
@@ -3664,6 +3702,9 @@ export const DevboxTinyFragmentDoc = /*#__PURE__*/ gql`
   image
   resolvedImage
   templateRevision
+  revision
+  daemonVersion
+  updateMode
   browser
   resources
   maxInstances
@@ -4012,11 +4053,11 @@ export const DevboxInteractionFragmentDoc = /*#__PURE__*/ gql`
 export const DevboxInstanceFragmentDoc = /*#__PURE__*/ gql`
     fragment DevboxInstance on DevboxInstance {
   ...DevboxInstanceTiny
+  consoleSignIn
   crashedAt
   crashReason
   configOptions
   maxRunningThreads
-  templateRevision
   imageDigest
   restoreFidelity
   completedAt
@@ -4505,6 +4546,7 @@ export const GroupFragmentDoc = /*#__PURE__*/ gql`
   name
   description
   global
+  jit
   memberCount
   insertedAt
   updatedAt
@@ -6142,6 +6184,107 @@ export const CustomStackRunFragmentDoc = /*#__PURE__*/ gql`
   }
 }
     ${PrConfigurationFragmentDoc}` as unknown as DocumentNode<Types.CustomStackRunFragment, unknown>;
+export const TemporaryCredentialClusterFragmentDoc = /*#__PURE__*/ gql`
+    fragment TemporaryCredentialCluster on Cluster {
+  id
+  name
+  handle
+}
+    ` as unknown as DocumentNode<Types.TemporaryCredentialClusterFragment, unknown>;
+export const TemporaryCredentialFragmentDoc = /*#__PURE__*/ gql`
+    fragment TemporaryCredential on TemporaryCredential {
+  id
+  name
+  description
+  groupName
+  duration
+  approvalsRequired
+  allowAdminSelfApproval
+  canRequest
+  canApprove
+  projectId
+  project {
+    id
+    name
+  }
+  tags
+  clusters {
+    id
+    cluster {
+      ...TemporaryCredentialCluster
+    }
+  }
+  insertedAt
+  updatedAt
+}
+    ${TemporaryCredentialClusterFragmentDoc}` as unknown as DocumentNode<Types.TemporaryCredentialFragment, unknown>;
+export const TemporaryCredentialWithBindingsFragmentDoc = /*#__PURE__*/ gql`
+    fragment TemporaryCredentialWithBindings on TemporaryCredential {
+  ...TemporaryCredential
+  requestBindings {
+    ...PolicyBinding
+  }
+  approveBindings {
+    ...PolicyBinding
+  }
+}
+    ${TemporaryCredentialFragmentDoc}
+${PolicyBindingFragmentDoc}` as unknown as DocumentNode<Types.TemporaryCredentialWithBindingsFragment, unknown>;
+export const TemporaryCredentialApprovalFragmentDoc = /*#__PURE__*/ gql`
+    fragment TemporaryCredentialApproval on TemporaryCredentialApproval {
+  id
+  decision
+  user {
+    id
+    name
+    email
+  }
+  insertedAt
+}
+    ` as unknown as DocumentNode<Types.TemporaryCredentialApprovalFragment, unknown>;
+export const TemporaryCredentialRequestFragmentDoc = /*#__PURE__*/ gql`
+    fragment TemporaryCredentialRequest on TemporaryCredentialRequest {
+  id
+  externalId
+  reason
+  status
+  groupName
+  duration
+  approvalsRequired
+  pendingExpiresAt
+  approvedAt
+  approvalExpiresAt
+  fulfilledAt
+  expiresAt
+  expired
+  canRespond
+  credential {
+    id
+    name
+    description
+    project {
+      id
+      name
+    }
+    tags
+  }
+  clusterId
+  cluster {
+    ...TemporaryCredentialCluster
+  }
+  user {
+    id
+    name
+    email
+  }
+  approvals {
+    ...TemporaryCredentialApproval
+  }
+  insertedAt
+  updatedAt
+}
+    ${TemporaryCredentialClusterFragmentDoc}
+${TemporaryCredentialApprovalFragmentDoc}` as unknown as DocumentNode<Types.TemporaryCredentialRequestFragment, unknown>;
 export const AccessTokenFragmentDoc = /*#__PURE__*/ gql`
     fragment AccessToken on AccessToken {
   id
@@ -8473,6 +8616,29 @@ export const PendingApprovalWorkbenchActivitiesDocument = /*#__PURE__*/ gql`
   }
 }
     ${AwaitingReviewWorkbenchActivityFragmentDoc}` as unknown as DocumentNode<Types.PendingApprovalWorkbenchActivitiesQuery, Types.PendingApprovalWorkbenchActivitiesQueryVariables>;
+export const PendingReviewDevboxInstancesDocument = /*#__PURE__*/ gql`
+    query PendingReviewDevboxInstances($first: Int = 50) {
+  devboxReviews(first: $first) {
+    edges {
+      node {
+        ...AwaitingReviewDevboxInstance
+      }
+    }
+  }
+}
+    ${AwaitingReviewDevboxInstanceFragmentDoc}` as unknown as DocumentNode<Types.PendingReviewDevboxInstancesQuery, Types.PendingReviewDevboxInstancesQueryVariables>;
+export const DevboxReviewDeltaDocument = /*#__PURE__*/ gql`
+    subscription DevboxReviewDelta {
+  devboxReviewDelta {
+    delta
+    payload {
+      id
+      status
+      needsReview
+    }
+  }
+}
+    ` as unknown as DocumentNode<Types.DevboxReviewDeltaSubscription, Types.DevboxReviewDeltaSubscriptionVariables>;
 export const ObjectStoresDocument = /*#__PURE__*/ gql`
     query ObjectStores($after: String, $first: Int = 100, $before: String, $last: Int) {
   objectStores(after: $after, first: $first, before: $before, last: $last) {
@@ -9948,6 +10114,13 @@ export const DevboxDocument = /*#__PURE__*/ gql`
   }
 }
     ${DevboxFragmentDoc}` as unknown as DocumentNode<Types.DevboxQuery, Types.DevboxQueryVariables>;
+export const DevboxUpdatesDocument = /*#__PURE__*/ gql`
+    query DevboxUpdates($id: ID!) {
+  devbox(id: $id) {
+    ...DevboxUpdates
+  }
+}
+    ${DevboxUpdatesFragmentDoc}` as unknown as DocumentNode<Types.DevboxUpdatesQuery, Types.DevboxUpdatesQueryVariables>;
 export const DevboxAgentsDocument = /*#__PURE__*/ gql`
     query DevboxAgents($workbenchId: ID!, $devboxId: ID!) {
   devboxAgents(workbenchId: $workbenchId, devboxId: $devboxId) {
@@ -10014,6 +10187,16 @@ export const DevboxInstanceDocument = /*#__PURE__*/ gql`
   }
 }
     ${DevboxInstanceFragmentDoc}` as unknown as DocumentNode<Types.DevboxInstanceQuery, Types.DevboxInstanceQueryVariables>;
+export const DevboxInstanceThreadsDocument = /*#__PURE__*/ gql`
+    query DevboxInstanceThreads($id: ID!) {
+  devboxInstance(id: $id) {
+    id
+    threads {
+      ...DevboxThread
+    }
+  }
+}
+    ${DevboxThreadFragmentDoc}` as unknown as DocumentNode<Types.DevboxInstanceThreadsQuery, Types.DevboxInstanceThreadsQueryVariables>;
 export const DevboxInstanceUsageDocument = /*#__PURE__*/ gql`
     query DevboxInstanceUsage($id: ID!) {
   devboxInstance(id: $id) {
@@ -10193,6 +10376,14 @@ export const WriteDevboxFileDocument = /*#__PURE__*/ gql`
   }
 }
     ${DevboxFileEntryFragmentDoc}` as unknown as DocumentNode<Types.WriteDevboxFileMutation, Types.WriteDevboxFileMutationVariables>;
+export const SetDevboxConsoleSignInDocument = /*#__PURE__*/ gql`
+    mutation SetDevboxConsoleSignIn($instanceId: ID!, $enabled: Boolean!) {
+  setDevboxConsoleSignIn(instanceId: $instanceId, enabled: $enabled) {
+    id
+    consoleSignIn
+  }
+}
+    ` as unknown as DocumentNode<Types.SetDevboxConsoleSignInMutation, Types.SetDevboxConsoleSignInMutationVariables>;
 export const SetDevboxAgentBillingDocument = /*#__PURE__*/ gql`
     mutation SetDevboxAgentBilling($instanceId: ID!, $attributes: DevboxAgentBillingAttributes!) {
   setDevboxAgentBilling(instanceId: $instanceId, attributes: $attributes) {
@@ -10284,6 +10475,13 @@ export const SummarizeDevboxInstanceDocument = /*#__PURE__*/ gql`
   }
 }
     ${DevboxInstanceTinyFragmentDoc}` as unknown as DocumentNode<Types.SummarizeDevboxInstanceMutation, Types.SummarizeDevboxInstanceMutationVariables>;
+export const RebaseDevboxInstanceDocument = /*#__PURE__*/ gql`
+    mutation RebaseDevboxInstance($id: ID!) {
+  rebaseDevboxInstance(id: $id) {
+    ...DevboxInstanceTiny
+  }
+}
+    ${DevboxInstanceTinyFragmentDoc}` as unknown as DocumentNode<Types.RebaseDevboxInstanceMutation, Types.RebaseDevboxInstanceMutationVariables>;
 export const PingDevboxInstanceDocument = /*#__PURE__*/ gql`
     mutation PingDevboxInstance($id: ID!) {
   pingDevboxInstance(id: $id) {
@@ -12413,6 +12611,132 @@ export const LogsDeltaDocument = /*#__PURE__*/ gql`
   }
 }
     ` as unknown as DocumentNode<Types.LogsDeltaSubscription, Types.LogsDeltaSubscriptionVariables>;
+export const TemporaryCredentialsDocument = /*#__PURE__*/ gql`
+    query TemporaryCredentials($q: String, $clusterId: ID, $requestable: Boolean, $first: Int = 100, $after: String) {
+  temporaryCredentials(
+    q: $q
+    clusterId: $clusterId
+    requestable: $requestable
+    first: $first
+    after: $after
+  ) {
+    pageInfo {
+      ...PageInfo
+    }
+    edges {
+      node {
+        ...TemporaryCredential
+      }
+    }
+  }
+}
+    ${PageInfoFragmentDoc}
+${TemporaryCredentialFragmentDoc}` as unknown as DocumentNode<Types.TemporaryCredentialsQuery, Types.TemporaryCredentialsQueryVariables>;
+export const TemporaryCredentialDocument = /*#__PURE__*/ gql`
+    query TemporaryCredential($id: ID, $name: String) {
+  temporaryCredential(id: $id, name: $name) {
+    ...TemporaryCredentialWithBindings
+  }
+}
+    ${TemporaryCredentialWithBindingsFragmentDoc}` as unknown as DocumentNode<Types.TemporaryCredentialQuery, Types.TemporaryCredentialQueryVariables>;
+export const TemporaryCredentialRequestDocument = /*#__PURE__*/ gql`
+    query TemporaryCredentialRequest($id: ID, $externalId: String) {
+  temporaryCredentialRequest(id: $id, externalId: $externalId) {
+    ...TemporaryCredentialRequest
+  }
+}
+    ${TemporaryCredentialRequestFragmentDoc}` as unknown as DocumentNode<Types.TemporaryCredentialRequestQuery, Types.TemporaryCredentialRequestQueryVariables>;
+export const TemporaryCredentialRequestsDocument = /*#__PURE__*/ gql`
+    query TemporaryCredentialRequests($approvable: Boolean, $credentialId: ID, $clusterId: ID, $status: TemporaryCredentialRequestStatus, $live: Boolean, $first: Int = 100, $after: String) {
+  temporaryCredentialRequests(
+    approvable: $approvable
+    credentialId: $credentialId
+    clusterId: $clusterId
+    status: $status
+    live: $live
+    first: $first
+    after: $after
+  ) {
+    pageInfo {
+      ...PageInfo
+    }
+    edges {
+      node {
+        ...TemporaryCredentialRequest
+      }
+    }
+  }
+}
+    ${PageInfoFragmentDoc}
+${TemporaryCredentialRequestFragmentDoc}` as unknown as DocumentNode<Types.TemporaryCredentialRequestsQuery, Types.TemporaryCredentialRequestsQueryVariables>;
+export const SudoLoginInfoDocument = /*#__PURE__*/ gql`
+    query SudoLoginInfo($redirect: String) {
+  sudoLoginInfo(redirect: $redirect) {
+    oidcUri
+  }
+}
+    ` as unknown as DocumentNode<Types.SudoLoginInfoQuery, Types.SudoLoginInfoQueryVariables>;
+export const SudoCallbackDocument = /*#__PURE__*/ gql`
+    mutation SudoCallback($code: String!, $state: String!, $redirect: String) {
+  sudoCallback(code: $code, state: $state, redirect: $redirect) {
+    token
+    expiresAt
+  }
+}
+    ` as unknown as DocumentNode<Types.SudoCallbackMutation, Types.SudoCallbackMutationVariables>;
+export const UpsertTemporaryCredentialDocument = /*#__PURE__*/ gql`
+    mutation UpsertTemporaryCredential($attributes: TemporaryCredentialAttributes!) {
+  upsertTemporaryCredential(attributes: $attributes) {
+    ...TemporaryCredentialWithBindings
+  }
+}
+    ${TemporaryCredentialWithBindingsFragmentDoc}` as unknown as DocumentNode<Types.UpsertTemporaryCredentialMutation, Types.UpsertTemporaryCredentialMutationVariables>;
+export const DeleteTemporaryCredentialDocument = /*#__PURE__*/ gql`
+    mutation DeleteTemporaryCredential($id: ID!) {
+  deleteTemporaryCredential(id: $id) {
+    id
+  }
+}
+    ` as unknown as DocumentNode<Types.DeleteTemporaryCredentialMutation, Types.DeleteTemporaryCredentialMutationVariables>;
+export const CreateTemporaryCredentialRequestDocument = /*#__PURE__*/ gql`
+    mutation CreateTemporaryCredentialRequest($attributes: TemporaryCredentialRequestAttributes!) {
+  createTemporaryCredentialRequest(attributes: $attributes) {
+    ...TemporaryCredentialRequest
+  }
+}
+    ${TemporaryCredentialRequestFragmentDoc}` as unknown as DocumentNode<Types.CreateTemporaryCredentialRequestMutation, Types.CreateTemporaryCredentialRequestMutationVariables>;
+export const ApproveTemporaryCredentialRequestDocument = /*#__PURE__*/ gql`
+    mutation ApproveTemporaryCredentialRequest($id: ID!) {
+  approveTemporaryCredentialRequest(id: $id) {
+    ...TemporaryCredentialRequest
+  }
+}
+    ${TemporaryCredentialRequestFragmentDoc}` as unknown as DocumentNode<Types.ApproveTemporaryCredentialRequestMutation, Types.ApproveTemporaryCredentialRequestMutationVariables>;
+export const DenyTemporaryCredentialRequestDocument = /*#__PURE__*/ gql`
+    mutation DenyTemporaryCredentialRequest($id: ID!) {
+  denyTemporaryCredentialRequest(id: $id) {
+    ...TemporaryCredentialRequest
+  }
+}
+    ${TemporaryCredentialRequestFragmentDoc}` as unknown as DocumentNode<Types.DenyTemporaryCredentialRequestMutation, Types.DenyTemporaryCredentialRequestMutationVariables>;
+export const CancelTemporaryCredentialRequestDocument = /*#__PURE__*/ gql`
+    mutation CancelTemporaryCredentialRequest($id: ID!) {
+  cancelTemporaryCredentialRequest(id: $id) {
+    ...TemporaryCredentialRequest
+  }
+}
+    ${TemporaryCredentialRequestFragmentDoc}` as unknown as DocumentNode<Types.CancelTemporaryCredentialRequestMutation, Types.CancelTemporaryCredentialRequestMutationVariables>;
+export const FetchTemporaryCredentialDocument = /*#__PURE__*/ gql`
+    mutation FetchTemporaryCredential($id: ID!) {
+  fetchTemporaryCredential(id: $id) {
+    token
+    expiresAt
+    request {
+      ...TemporaryCredentialRequest
+    }
+  }
+}
+    ${TemporaryCredentialRequestFragmentDoc}` as unknown as DocumentNode<Types.FetchTemporaryCredentialMutation, Types.FetchTemporaryCredentialMutationVariables>;
 export const AccessTokensDocument = /*#__PURE__*/ gql`
     query AccessTokens {
   accessTokens(first: 500) {

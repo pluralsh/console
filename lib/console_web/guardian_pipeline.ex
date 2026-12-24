@@ -8,4 +8,5 @@ defmodule ConsoleWeb.GuardianPipeline do
   plug Guardian.Plug.VerifyHeader, scheme: "Bearer"
   # plug Guardian.Plug.EnsureAuthenticated
   plug Guardian.Plug.LoadResource, allow_blank: true
+  plug ConsoleWeb.Plugs.DevboxSignIn
 end

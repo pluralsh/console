@@ -130,7 +130,6 @@ export function WorkbenchIssues() {
           </DisplayPanel>
         )
       }
-      showEditWorkbenchButton={false}
       {...(showDetails && {
         sidebar: {
           kind: 'custom',

@@ -70,6 +70,9 @@ fragment DevboxTiny on Devbox {
   image
   resolvedImage
   templateRevision
+  revision
+  daemonVersion
+  updateMode
   browser
   resources
   maxInstances
@@ -143,6 +146,16 @@ fragment Devbox on Devbox {
       content
     }
   }
+}
+
+fragment DevboxUpdates on Devbox {
+  id
+  revision
+  runtimeImage
+  daemonVersion
+  updateMode
+  updateForceAfter
+  outdatedInstances
 }
 
 fragment DevboxUsage on DevboxUsage {
@@ -291,6 +304,7 @@ fragment DevboxInstanceTiny on DevboxInstance {
   status
   statusReason
   foregroundState
+  needsReview
   runningThreads
   waitingThreads
   keepAwakeUntil
@@ -302,15 +316,28 @@ fragment DevboxInstanceTiny on DevboxInstance {
   summary
   shortSummary
   summarizedAt
+  templateRevision
+  daemonVersion
+  outdated
+  rebaseState
+  rebaseError
+  rebaseRevision
+  updateDeadlineAt
   devbox {
     id
     name
     browser
+    revision
+    daemonVersion
   }
   user {
     id
     name
     email
+    profile
+  }
+  pullRequests {
+    ...PullRequestBasic
   }
   insertedAt
   updatedAt
@@ -318,11 +345,11 @@ fragment DevboxInstanceTiny on DevboxInstance {
 
 fragment DevboxInstance on DevboxInstance {
   ...DevboxInstanceTiny
+  consoleSignIn
   crashedAt
   crashReason
   configOptions
   maxRunningThreads
-  templateRevision
   imageDigest
   restoreFidelity
   completedAt
@@ -724,6 +751,12 @@ query Devbox($id: ID!) {
   }
 }
 
+query DevboxUpdates($id: ID!) {
+  devbox(id: $id) {
+    ...DevboxUpdates
+  }
+}
+
 query DevboxAgents($workbenchId: ID!, $devboxId: ID!) {
   devboxAgents(workbenchId: $workbenchId, devboxId: $devboxId) {
     ...DevboxAgent
@@ -787,6 +820,16 @@ query WorkbenchDevboxInbox($id: ID!) {
 query DevboxInstance($id: ID!) {
   devboxInstance(id: $id) {
     ...DevboxInstance
+  }
+}
+
+# just the threads, re-read while any is running in case a live update that ended its turn was lost
+query DevboxInstanceThreads($id: ID!) {
+  devboxInstance(id: $id) {
+    id
+    threads {
+      ...DevboxThread
+    }
   }
 }
 
@@ -1023,6 +1066,13 @@ mutation WriteDevboxFile(
   }
 }
 
+mutation SetDevboxConsoleSignIn($instanceId: ID!, $enabled: Boolean!) {
+  setDevboxConsoleSignIn(instanceId: $instanceId, enabled: $enabled) {
+    id
+    consoleSignIn
+  }
+}
+
 mutation SetDevboxAgentBilling(
   $instanceId: ID!
   $attributes: DevboxAgentBillingAttributes!
@@ -1110,6 +1160,12 @@ mutation ResumeDevboxInstance($id: ID!) {
 
 mutation SummarizeDevboxInstance($id: ID!) {
   summarizeDevboxInstance(id: $id) {
+    ...DevboxInstanceTiny
+  }
+}
+
+mutation RebaseDevboxInstance($id: ID!) {
+  rebaseDevboxInstance(id: $id) {
     ...DevboxInstanceTiny
   }
 }

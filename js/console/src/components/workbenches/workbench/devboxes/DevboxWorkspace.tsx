@@ -1,26 +1,17 @@
 import { useSetBreadcrumbs } from '@pluralsh/design-system'
 import { useSidePanelWidth } from 'components/layout/TopLevelSidePanel'
-import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
+import { useDevboxInstanceQuery } from 'generated/graphql'
+import { useCallback, useEffect, useLayoutEffect, useMemo } from 'react'
+import { useOutletContext, useParams, useSearchParams } from 'react-router-dom'
 import {
-  useDevboxInstanceQuery,
-  useWorkbenchDevboxInstancesQuery,
-} from 'generated/graphql'
-import { useEffect, useMemo } from 'react'
-import {
-  Navigate,
-  useOutletContext,
-  useParams,
-  useSearchParams,
-} from 'react-router-dom'
-import {
-  getWorkbenchDevboxInstanceAbsPath,
-  getWorkbenchDevboxStartAbsPath,
+  getWorkbenchDevboxesAbsPath,
   WORKBENCH_DEVBOX_INSTANCE_PARAM_ID,
   WORKBENCH_DEVBOX_NEW_QUERY_PARAM,
+  WORKBENCH_DEVBOX_START_BOX_QUERY_PARAM,
+  WORKBENCH_DEVBOX_START_SNAPSHOT_QUERY_PARAM,
   WORKBENCH_DEVBOX_THREAD_QUERY_PARAM,
 } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
-import { mapExistingNodes } from 'utils/graphql'
 import {
   getWorkbenchBreadcrumbs,
   WorkbenchOutletContext,
@@ -31,53 +22,64 @@ import {
   useDevboxPanel,
   useDevboxPanelAutoOpen,
 } from './DevboxControlPanel'
-
-const WIDE_PANEL_TABS = new Set<DevboxPanelTab>(['terminal', 'browser'])
-import { isInstanceTerminal } from './devboxIdle'
-import {
-  forgetDevboxInstance,
-  lastDevboxInstance,
-  rememberDevboxInstance,
-} from './devboxLastInstance'
+import { DevboxInstanceCrumb } from './DevboxInstanceCrumb'
+import { DevboxInstanceList } from './DevboxInstanceList'
 import { DevboxInstanceView } from './DevboxInstanceView'
 import { DevboxNewInstance } from './DevboxNewInstance'
+import { isLaunchPreview } from './DevboxLaunchPreview'
+import { lastDevboxThread, rememberDevboxThread } from './devboxLastThread'
 import { DevboxThreadSwitchProvider } from './DevboxThreadSwitch'
+import { NEW_SESSION } from './devboxThreads'
 import { extractPlans } from './devboxPlans'
 import { publishDevboxPlans } from './devboxPlansStore'
 import { selectOrderedEntities } from './devboxTimeline'
 import { useDevboxTimelineStore } from './useDevboxTimeline'
 import {
-  DEVBOX_SWITCHER_PAGE_SIZE,
   DevboxSessionsSidebar,
   useDevboxSessionsSidebarPane,
-  sortInstances,
 } from './DevboxSessionsSidebar'
 
-// the devboxes tab: reopens the instance (and thread) last open here, else the
-// one the switcher would list first, if still live, unless the user asked to
-// start a new one
+const WIDE_PANEL_TABS = new Set<DevboxPanelTab>(['terminal', 'browser'])
+
+// the devboxes tab: the workbench's instances, with the form starting one in a
+// modal over them while the url asks for it (`?new`, see getWorkbenchDevboxStartAbsPath)
 export function DevboxWorkspace() {
   const { workbenchId } = useOutletContext<WorkbenchOutletContext>()
-  const pane = useDevboxSessionsSidebarPane()
+  const [params, setParams] = useSearchParams()
+  const creating = params.has(WORKBENCH_DEVBOX_NEW_QUERY_PARAM)
+  const closeForm = useCallback(
+    () =>
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          next.delete(WORKBENCH_DEVBOX_NEW_QUERY_PARAM)
+          next.delete(WORKBENCH_DEVBOX_START_BOX_QUERY_PARAM)
+          next.delete(WORKBENCH_DEVBOX_START_SNAPSHOT_QUERY_PARAM)
+          return next
+        },
+        { replace: true }
+      ),
+    [setParams]
+  )
+
+  // the dev-only launch preview plays the whole launch, so it keeps a page
+  if (creating && isLaunchPreview(params))
+    return (
+      <WorkbenchPageLayout>
+        <DevboxNewInstance workbenchId={workbenchId} />
+      </WorkbenchPageLayout>
+    )
 
   return (
-    <WorkbenchPageLayout
-      showEditWorkbenchButton={false}
-      sidebar={{
-        kind: 'custom',
-        width: pane.calculatedPanelWidth,
-        resizing: pane.isDragging,
-        content: (
-          <DevboxSessionsSidebar
-            workbenchId={workbenchId}
-            instanceId={null}
-            pane={pane}
-          />
-        ),
-      }}
-    >
-      <DevboxLanding workbenchId={workbenchId} />
-    </WorkbenchPageLayout>
+    <>
+      <DevboxInstanceList workbenchId={workbenchId} />
+      {creating && (
+        <DevboxNewInstance
+          workbenchId={workbenchId}
+          onClose={closeForm}
+        />
+      )}
+    </>
   )
 }
 
@@ -87,11 +89,28 @@ export function DevboxWorkspace() {
 export function DevboxInstancePage() {
   const { workbenchId, workbench } = useOutletContext<WorkbenchOutletContext>()
   const instanceId = useParams()[WORKBENCH_DEVBOX_INSTANCE_PARAM_ID] ?? ''
-  const threadId = useSearchParams()[0].get(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM)
+  const [params, setParams] = useSearchParams()
+  const threadId = params.get(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM)
+  // remembers the thread open in each instance, and opened without one (from
+  // the list, the breadcrumb or launch) goes back to it, before painting so
+  // another thread never flashes up first
   useEffect(() => {
-    if (instanceId)
-      rememberDevboxInstance(workbenchId, { instanceId, threadId })
-  }, [workbenchId, instanceId, threadId])
+    if (instanceId && threadId && threadId !== NEW_SESSION)
+      rememberDevboxThread(instanceId, threadId)
+  }, [instanceId, threadId])
+  useLayoutEffect(() => {
+    if (threadId) return
+    const last = lastDevboxThread(instanceId)
+    if (last)
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          next.set(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM, last)
+          return next
+        },
+        { replace: true }
+      )
+  }, [instanceId, threadId, setParams])
   const { data } = useDevboxInstanceQuery({
     variables: { id: instanceId },
     skip: !instanceId,
@@ -106,16 +125,18 @@ export function DevboxInstancePage() {
         ...getWorkbenchBreadcrumbs(workbench),
         {
           label: 'devboxes',
-          url: getWorkbenchDevboxStartAbsPath({ workbenchId }),
+          url: getWorkbenchDevboxesAbsPath(workbenchId),
         },
         ...(instanceName
           ? [
               {
-                label: instanceName,
-                url: getWorkbenchDevboxInstanceAbsPath({
-                  workbenchId,
-                  instanceId,
-                }),
+                label: (
+                  <DevboxInstanceCrumb
+                    workbenchId={workbenchId}
+                    instanceId={instanceId}
+                  />
+                ),
+                textValue: instanceName,
               },
             ]
           : []),
@@ -123,10 +144,11 @@ export function DevboxInstancePage() {
       [workbench, workbenchId, instanceId, instanceName]
     )
   )
-  const { tab } = useDevboxPanel()
+  const { tab, panelFile } = useDevboxPanel()
   // the trees open what's picked in the main view, so they take the usual side panel width
   useSidePanelWidth(
-    WIDE_PANEL_TABS.has(tab)
+    // a file opened in the panel reads better wide too
+    WIDE_PANEL_TABS.has(tab) || (tab === 'files' && panelFile)
       ? { minWidth: 360, maxWidthVw: 70, initialWidthVw: 40 }
       : null
   )
@@ -154,7 +176,6 @@ export function DevboxInstancePage() {
     <DevboxThreadSwitchProvider>
       <PageSC>
         <DevboxSessionsSidebar
-          workbenchId={workbenchId}
           instanceId={instanceId}
           timeline={timeline}
           pane={sidebarPane}
@@ -169,75 +190,6 @@ export function DevboxInstancePage() {
   )
 }
 
-export function DevboxLanding({ workbenchId }: { workbenchId: string }) {
-  const [params] = useSearchParams()
-  const creating = params.has(WORKBENCH_DEVBOX_NEW_QUERY_PARAM)
-  const last = useMemo(() => lastDevboxInstance(workbenchId), [workbenchId])
-  const { data, error } = useWorkbenchDevboxInstancesQuery({
-    variables: { id: workbenchId, first: DEVBOX_SWITCHER_PAGE_SIZE },
-    skip: !workbenchId || creating,
-    fetchPolicy: 'cache-and-network',
-  })
-  const instances = useMemo(
-    () => sortInstances(mapExistingNodes(data?.workbench?.devboxInstances)),
-    [data]
-  )
-  // the last instance may be older than the switcher's first page
-  const listed = last && instances.find((i) => i.id === last.instanceId)
-  const lookup = useDevboxInstanceQuery({
-    variables: { id: last?.instanceId ?? '' },
-    skip: creating || !data || !last || !!listed,
-    fetchPolicy: 'cache-first',
-  })
-  const remembered = listed ?? lookup.data?.devboxInstance
-  const lastLive = !!remembered && !isInstanceTerminal(remembered.status)
-  // ended, or gone (deleted, or no longer readable): forget it
-  const lastGone =
-    !!last &&
-    !!data &&
-    !lastLive &&
-    (!!listed || lookup.called) &&
-    !lookup.loading
-  useEffect(() => {
-    if (lastGone) forgetDevboxInstance(workbenchId)
-  }, [lastGone, workbenchId])
-
-  if (creating || error) return <DevboxNewInstance workbenchId={workbenchId} />
-  if (!data || (last && !listed && lookup.loading))
-    return (
-      <PaddedSC>
-        <RectangleSkeleton
-          $height={480}
-          $width="100%"
-        />
-      </PaddedSC>
-    )
-
-  if (last && lastLive)
-    return (
-      <Navigate
-        replace
-        to={getWorkbenchDevboxInstanceAbsPath({
-          workbenchId,
-          instanceId: last.instanceId,
-          threadId: last.threadId,
-        })}
-      />
-    )
-  const live = instances.find((i) => !isInstanceTerminal(i.status))
-  return live ? (
-    <Navigate
-      replace
-      to={getWorkbenchDevboxInstanceAbsPath({
-        workbenchId,
-        instanceId: live.id,
-      })}
-    />
-  ) : (
-    <DevboxNewInstance workbenchId={workbenchId} />
-  )
-}
-
 const PageSC = styled.div({
   display: 'flex',
   alignItems: 'stretch',
@@ -245,8 +197,3 @@ const PageSC = styled.div({
   minHeight: 0,
   minWidth: 0,
 })
-
-const PaddedSC = styled.div(({ theme }) => ({
-  padding: theme.spacing.large,
-  width: '100%',
-}))

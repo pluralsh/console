@@ -183,7 +183,7 @@ export const usageColumn = columnHelper.accessor(({ usage }) => usage, {
   ),
 })
 
-function JobSourceChips({
+export function JobSourceChips({
   job,
   fillLevel = 1,
 }: {

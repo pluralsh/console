@@ -6,11 +6,12 @@ defmodule ConsoleWeb.Endpoint do
   def run_docset(pubsub, docs_and_topics, mutation_result),
     do: ConsoleWeb.Subscriptions.run_docset(pubsub, docs_and_topics, mutation_result)
 
+  # x_headers: egress tags a devbox's requests with its instance (see ConsoleWeb.Plugs.DevboxSignIn)
   socket "/socket/gql-ws", ConsoleWeb.GraphqlWSSocket,
-    websocket: [path: "", subprotocols: ["graphql-transport-ws"], check_origin: false]
+    websocket: [path: "", subprotocols: ["graphql-transport-ws"], check_origin: false, connect_info: [:x_headers]]
 
   socket "/socket", ConsoleWeb.UserSocket,
-    websocket: [check_origin: false],
+    websocket: [check_origin: false, connect_info: [:x_headers]],
     longpoll: false
 
   socket "/ext/socket", ConsoleWeb.ExternalSocket,

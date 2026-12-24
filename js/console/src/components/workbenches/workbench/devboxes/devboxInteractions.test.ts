@@ -5,6 +5,7 @@ import {
 } from 'generated/graphql'
 import { describe, expect, it } from 'vitest'
 
+import { authenticatedCacheConfig } from 'helpers/client'
 import { mergePendingInteractions } from './devboxInteractions'
 
 const QUERY = gql`
@@ -74,5 +75,118 @@ describe('mergePendingInteractions', () => {
       interaction('a', DevboxInteractionState.Answered),
     ])
     expect(pendingIds(cache)).toEqual(['b'])
+  })
+})
+
+describe('pending requests against older query responses', () => {
+  const STAMPED = gql`
+    query PendingStamped($id: ID!) {
+      devboxInstance(id: $id) {
+        id
+        interactions(pending: true) {
+          id
+          state
+          title
+          updatedAt
+        }
+      }
+    }
+  `
+  const at = (s: number) =>
+    `2026-12-17T19:47:${String(s).padStart(2, '0')}.000000Z`
+  const row = (id: string, state: DevboxInteractionState, updatedAt: string) =>
+    ({
+      __typename: 'DevboxInteraction',
+      id,
+      state,
+      title: `ask ${id}`,
+      updatedAt,
+    }) as unknown as DevboxInteractionFragment
+  const respond = (
+    cache: InMemoryCache,
+    pending: DevboxInteractionFragment[]
+  ) =>
+    cache.writeQuery({
+      query: STAMPED,
+      variables: { id: 'inst' },
+      data: {
+        devboxInstance: {
+          __typename: 'DevboxInstance',
+          id: 'inst',
+          interactions: pending,
+        },
+      },
+    })
+  const read = (cache: InMemoryCache) =>
+    cache
+      .readQuery<{
+        devboxInstance: { interactions: DevboxInteractionFragment[] }
+      }>({ query: STAMPED, variables: { id: 'inst' } })
+      ?.devboxInstance.interactions.map((i) => [i.id, i.state])
+
+  // the incident: a 7s instance query was read just before the agent asked, the question's delta merged, then the
+  // query's response landed without it and took the form away until a reload
+  it('keeps a question a delta just added when an older response leaves it out', () => {
+    const cache = new InMemoryCache(authenticatedCacheConfig)
+    respond(cache, [])
+    const asked = row('q1', DevboxInteractionState.Pending, at(34))
+    cache.writeFragment({
+      id: cache.identify(asked),
+      fragment: gql`
+        fragment Q on DevboxInteraction {
+          id
+          state
+          title
+          updatedAt
+        }
+      `,
+      data: asked,
+    })
+    mergePendingInteractions(cache, 'inst', [asked])
+    expect(read(cache)).toEqual([['q1', DevboxInteractionState.Pending]])
+
+    respond(cache, [])
+    expect(read(cache)).toEqual([['q1', DevboxInteractionState.Pending]])
+  })
+
+  it('lets a response drop a request once a delta says it was answered, and never reopens it', () => {
+    const cache = new InMemoryCache(authenticatedCacheConfig)
+    respond(cache, [row('q2', DevboxInteractionState.Pending, at(10))])
+    const answered = row('q2', DevboxInteractionState.Answered, at(40))
+    cache.writeFragment({
+      id: cache.identify(answered),
+      fragment: gql`
+        fragment Q2 on DevboxInteraction {
+          id
+          state
+          title
+          updatedAt
+        }
+      `,
+      data: answered,
+    })
+    mergePendingInteractions(cache, 'inst', [answered])
+    expect(read(cache)).toEqual([])
+
+    // an older response still listing it pending keeps the newer answered state
+    respond(cache, [row('q2', DevboxInteractionState.Pending, at(10))])
+    expect(
+      cache.readFragment<DevboxInteractionFragment>({
+        id: cache.identify(answered),
+        fragment: gql`
+          fragment Q3 on DevboxInteraction {
+            id
+            state
+          }
+        `,
+      })?.state
+    ).toBe(DevboxInteractionState.Answered)
+  })
+
+  it('follows responses for requests no delta reported', () => {
+    const cache = new InMemoryCache(authenticatedCacheConfig)
+    respond(cache, [row('q3', DevboxInteractionState.Pending, at(5))])
+    respond(cache, [])
+    expect(read(cache)).toEqual([])
   })
 })
