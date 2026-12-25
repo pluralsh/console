@@ -2421,7 +2421,6 @@ export const ServiceTemplateWithoutConfigurationFragmentDoc = /*#__PURE__*/ gql`
       value
     }
     url
-    values
     valuesFiles
     version
   }
@@ -6570,6 +6569,7 @@ export const WorkbenchToolConfigurationFieldsFragmentDoc = /*#__PURE__*/ gql`
     headers {
       name
       value
+      secret
     }
     body
     inputSchema

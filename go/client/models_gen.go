@@ -14455,13 +14455,19 @@ type WorkbenchToolHTTPConfigurationAttributes struct {
 }
 
 type WorkbenchToolHTTPHeader struct {
-	Name  *string `json:"name,omitempty"`
+	Name *string `json:"name,omitempty"`
+	// the header's value, obfuscated for a secret header, whose value is never returned over graphql
 	Value *string `json:"value,omitempty"`
+	// whether the value is hidden over graphql
+	Secret *bool `json:"secret,omitempty"`
 }
 
 type WorkbenchToolHTTPHeaderAttributes struct {
-	Name  *string `json:"name,omitempty"`
+	Name *string `json:"name,omitempty"`
+	// the header's value, a secret header sent back with its obfuscated value (or none) keeps the one it had
 	Value *string `json:"value,omitempty"`
+	// whether the value is hidden over graphql, defaults to true
+	Secret *bool `json:"secret,omitempty"`
 }
 
 type WorkbenchToolJaegerConnection struct {
