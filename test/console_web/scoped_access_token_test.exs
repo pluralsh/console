@@ -56,6 +56,25 @@ defmodule ConsoleWeb.ScopedAccessTokenTest do
       assert [_] = Console.Repo.all(Console.Schema.AccessToken.for_user(user.id))
     end
 
+    test "a scoped admin token can't trade itself for a temporary jwt", %{conn: conn} do
+      admin = admin_user()
+      token = insert(:access_token, user: admin, scopes: [build(:scope, api: "cluster.read")])
+
+      %{"errors" => [_ | _]} =
+        conn
+        |> add_auth_headers(token)
+        |> post("/gql", %{query: "query { temporaryToken }", variables: %{}})
+        |> json_response(200)
+
+      %{"data" => %{"temporaryToken" => jwt}} =
+        build_conn()
+        |> add_auth_headers(insert(:access_token, user: admin))
+        |> post("/gql", %{query: "query { temporaryToken }", variables: %{}})
+        |> json_response(200)
+
+      assert is_binary(jwt)
+    end
+
     test "an unscoped token can still mint access tokens", %{conn: conn, user: user} do
       token = insert(:access_token, user: user)
 

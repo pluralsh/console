@@ -586,6 +586,15 @@ defmodule Console.GraphQl.Deployments.WorkbenchMutationsTest do
       {:ok, %{data: %{"updateWorkbenchTool" => _}}} = update.([%{"name" => "Authorization", "value" => "Bearer new"}])
       assert [%{value: "Bearer new"}] = stored.()
 
+      # repeated headers keep their own values, matched by occurrence
+      {:ok, %{data: %{"updateWorkbenchTool" => _}}} = update.([%{"name" => "X-Tag", "value" => "one"}, %{"name" => "X-Tag", "value" => "two"}])
+      {:ok, %{data: %{"updateWorkbenchTool" => _}}} = update.([%{"name" => "X-Tag", "value" => "*****"}, %{"name" => "X-Tag", "value" => "*****"}])
+      assert [%{value: "one"}, %{value: "two"}] = stored.()
+      {:ok, %{data: %{"updateWorkbenchTool" => _}}} = update.([%{"name" => "X-Tag", "value" => "new"}, %{"name" => "X-Tag", "value" => "*****"}])
+      assert [%{value: "new"}, %{value: "two"}] = stored.()
+
+      {:ok, %{data: %{"updateWorkbenchTool" => _}}} = update.([%{"name" => "Authorization", "value" => "Bearer new"}])
+
       # an obfuscated value with nothing stored to keep is refused, never saved as the value
       {:ok, %{errors: [_ | _]}} = update.([%{"name" => "X-Api-Key", "value" => "*****"}])
       assert [%{name: "Authorization", value: "Bearer new"}] = stored.()

@@ -764,11 +764,14 @@ defmodule Console.Schema.WorkbenchTool do
   def secret_header?(_), do: true
 
   # secret headers come back from graphql obfuscated, so an edit that sends that (or no value) back for a secret header
-  # of the same name keeps its stored value
+  # keeps its stored value: the nth header of a name sent back takes the nth stored secret value of that name, so
+  # repeated headers keep their own values
   defp restore_secret_headers(%{} = attrs, %{headers: [_ | _] = existing}) do
-    secrets = for %{name: name, value: value} = header <- existing, secret_header?(header), into: %{}, do: {name, value}
+    secrets = existing |> Enum.filter(&secret_header?/1) |> Enum.group_by(& &1.name, & &1.value)
     Map.new(attrs, fn
-      {k, [_ | _] = headers} when k in [:headers, "headers"] -> {k, Enum.map(headers, &restore_header(&1, secrets))}
+      {k, [_ | _] = headers} when k in [:headers, "headers"] ->
+        {headers, _} = Enum.map_reduce(headers, secrets, &restore_header/2)
+        {k, headers}
       kv -> kv
     end)
   end
@@ -776,12 +779,15 @@ defmodule Console.Schema.WorkbenchTool do
 
   defp restore_header(%{} = header, secrets) do
     {name_key, value_key} = if Map.has_key?(header, "name"), do: {"name", "value"}, else: {:name, :value}
-    case {Map.get(header, value_key), Map.fetch(secrets, Map.get(header, name_key))} do
-      {value, {:ok, previous}} when value in [nil, @obfuscated_header_value] -> Map.put(header, value_key, previous)
-      _ -> header
+    name = Map.get(header, name_key)
+    case {Map.get(header, value_key), Map.get(secrets, name, [])} do
+      {value, [previous | rest]} when value in [nil, @obfuscated_header_value] ->
+        {Map.put(header, value_key, previous), Map.put(secrets, name, rest)}
+      {_, [_ | rest]} -> {header, Map.put(secrets, name, rest)}
+      _ -> {header, secrets}
     end
   end
-  defp restore_header(header, _), do: header
+  defp restore_header(header, secrets), do: {header, secrets}
 
   defp oauth_token_changeset(model, attrs) do
     model
