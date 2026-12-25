@@ -82,7 +82,7 @@ describe('ThreadRow', () => {
     vi.restoreAllMocks()
   })
 
-  it('shows a single pull request by its number in the meta line, before the age, opening it without selecting the thread', () => {
+  it('shows a single pull request by its number in the meta line, after the age, opening it without selecting the thread', () => {
     vi.useFakeTimers({ now: new Date('2026-12-21T12:00:00Z') })
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
     const onSelect = renderRow([pr(4762, PrStatus.Merged)], {
@@ -91,10 +91,9 @@ describe('ThreadRow', () => {
     vi.useRealTimers()
 
     const chip = screen.getByText('#4762')
-    const age = screen.getByText('5m')
-    expect(screen.getByText('Claude Code')).toBeTruthy()
-    // the chip sits on the second line, ahead of the age
-    expect(chip.compareDocumentPosition(age)).toBe(
+    const meta = screen.getByText('Claude Code · 5m')
+    // the chip sits on the second line, after the age
+    expect(meta.compareDocumentPosition(chip)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING
     )
     // and outside the row's button, so the two don't nest

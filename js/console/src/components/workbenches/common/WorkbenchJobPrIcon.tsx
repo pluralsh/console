@@ -148,8 +148,8 @@ const PR_TABLE_COLUMNS = [
 
 // outranks the chip's own '&&' padding
 const COMPACT_CHIP_CSS = {
-  '&&&': { padding: '0 4px' },
-  '.children': { lineHeight: '14px' },
+  '&&&': { padding: '1px 6px' },
+  '.children': { lineHeight: '16px' },
 }
 
 // A job's PRs as a chip: a single one by its number, opening it; several by
@@ -168,7 +168,7 @@ export function WorkbenchJobPrChip({
   // a single PR shows just its status icon (several still show their count),
   // for tight spaces; its number and title are in the tooltip
   iconOnly?: boolean
-  // as tall as a caption line, to sit inline in one
+  // a little taller than a caption line, to sit inline in one
   compact?: boolean
 }) {
   const [modalOpen, setModalOpen] = useState(false)
@@ -214,7 +214,7 @@ export function WorkbenchJobPrChip({
         >
           <PrStatusIcon
             status={status ?? jobPrStatus(prs)}
-            size={compact ? 10 : 12}
+            size={12}
           />
           {showLabel && <span css={{ whiteSpace: 'nowrap' }}>{label}</span>}
         </Flex>

@@ -471,7 +471,7 @@ export function ThreadRow({
   const hasPrs = !!prs?.length
   const label = agentLabel(thread.agent)
 
-  // a thread reads on two lines, its title over its agent, PRs and age; a
+  // a thread reads on two lines, its title over its agent, age and PRs; a
   // subagent, on one, indented under its parent, with no agent or menu. The
   // button stretches over the whole row, the PR chip and menu sit above it,
   // so opening a PR doesn't also select the thread
@@ -498,8 +498,8 @@ export function ThreadRow({
             </ThreadTitleSC>
           </ThreadButtonSC>
           {stateChip}
-          {nested && hasPrs && prChip}
           {nested && age && <AgeSC>{age}</AgeSC>}
+          {nested && hasPrs && prChip}
         </ThreadLineSC>
         {!nested && (
           <ThreadMetaSC>
@@ -509,17 +509,8 @@ export function ThreadRow({
                 size={12}
               />
             </AgentIconSC>
-            {hasPrs ? (
-              <>
-                {label && <MetaTextSC>{label}</MetaTextSC>}
-                {prChip}
-                {age && <AgeSC>{age}</AgeSC>}
-              </>
-            ) : (
-              <MetaTextSC>
-                {[label, age].filter(Boolean).join(' · ')}
-              </MetaTextSC>
-            )}
+            <MetaTextSC>{[label, age].filter(Boolean).join(' · ')}</MetaTextSC>
+            {hasPrs && prChip}
           </ThreadMetaSC>
         )}
       </ThreadBodySC>
@@ -806,8 +797,8 @@ const ThreadMetaSC = styled.span(({ theme }) => ({
   gap: theme.spacing.xxsmall,
   minWidth: 0,
   color: theme.colors['text-xlight'],
-  // a little more room around the PR chip than between icon and label
-  [`& > ${PrChipSC}`]: { margin: `0 ${theme.spacing.xxxsmall}` },
+  // a little more room before the PR chip than between icon and label
+  [`& > ${PrChipSC}`]: { marginLeft: theme.spacing.xxxsmall },
 }))
 
 const AgentIconSC = styled.span({ display: 'flex', flexShrink: 0 })
