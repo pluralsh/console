@@ -135,6 +135,80 @@ defmodule Console.Deployments.GlobalTest do
     end
   end
 
+  describe "service contexts in templates" do
+    setup do
+      user = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+      hidden = insert(:service_context, project: insert(:project))
+      readable = insert(:service_context, project: insert(:project, read_bindings: [%{user_id: user.id}]))
+      tpl = fn contexts -> %{name: "svc", namespace: "svc", repository_id: insert(:git_repository).id, git: %{ref: "main", folder: "k8s"}, contexts: contexts} end
+      {:ok, user: user, project: project, hidden: hidden, readable: readable, tpl: tpl}
+    end
+
+    test "a global service can only name contexts its writer can read, though names it has aren't rechecked",
+        %{user: user, project: project, hidden: hidden, readable: readable, tpl: tpl} do
+      attrs = %{name: "global", project_id: project.id}
+
+      {:error, _} = Global.create(Map.put(attrs, :template, tpl.([hidden.name])), user)
+      {:ok, global} = Global.create(Map.put(attrs, :template, tpl.([readable.name])), user)
+
+      {:error, _} = Global.update(%{template: tpl.([readable.name, hidden.name])}, global.id, user)
+      assert Console.Repo.preload(refetch(global), [:template]).template.contexts == [readable.name]
+
+      {:ok, _} = Global.update(%{template: tpl.([readable.name, hidden.name])}, global.id, admin_user())
+      {:ok, _} = Global.update(%{template: tpl.([hidden.name, readable.name])}, global.id, user)
+      {:ok, _} = Global.update(%{template: tpl.([hidden.name])}, global.id, user)
+    end
+
+    test "a managed namespace can only name contexts its writer can read, though names it has aren't rechecked",
+        %{user: user, project: project, hidden: hidden, readable: readable, tpl: tpl} do
+      attrs = %{name: "dev", project_id: project.id}
+
+      {:error, _} = Global.create_managed_namespace(Map.put(attrs, :service, tpl.([hidden.name])), user)
+      {:ok, ns} = Global.create_managed_namespace(Map.put(attrs, :service, tpl.([readable.name])), user)
+
+      {:error, _} = Global.update_managed_namespace(%{service: tpl.([readable.name, hidden.name])}, ns.id, user)
+      assert Console.Repo.preload(refetch(ns), [:service]).service.contexts == [readable.name]
+
+      {:ok, _} = Global.update_managed_namespace(%{service: tpl.([readable.name, hidden.name])}, ns.id, admin_user())
+      {:ok, _} = Global.update_managed_namespace(%{service: tpl.([hidden.name, readable.name])}, ns.id, user)
+    end
+
+    test "names rendered per cluster only bind contexts of the global service's project", %{project: project} do
+      insert(:user, bot_name: "console", roles: %{admin: true})
+      cluster = insert(:cluster, project: project, tags: [%{name: "sync", value: "ctx"}])
+      other = insert(:cluster, project: project, tags: [%{name: "sync", value: "ctx"}])
+      insert(:service_context, name: "#{cluster.handle}-ctx", project: insert(:project))
+      own = insert(:service_context, name: "#{other.handle}-ctx", project: project)
+      literal = insert(:service_context, name: "literal", project: insert(:project))
+
+      global = insert(:global_service,
+        project: project,
+        template: build(:service_template,
+          repository_id: insert(:git_repository).id,
+          name: "templated",
+          namespace: "templated",
+          git: %{ref: "main", folder: "k8s"},
+          contexts: ["{{ cluster.handle }}-ctx", literal.name]
+        ),
+        context: build(:template_context, raw: %{}),
+        tags: [%{name: "sync", value: "ctx"}]
+      )
+
+      :ok = Global.sync_clusters(global)
+
+      bound = fn cluster ->
+        Services.get_service_by_name(cluster.id, "templated")
+        |> Console.Repo.preload(:context_bindings)
+        |> Map.get(:context_bindings)
+        |> MapSet.new(& &1.context_id)
+      end
+
+      assert bound.(cluster) == MapSet.new([literal.id])
+      assert bound.(other) == MapSet.new([own.id, literal.id])
+    end
+  end
+
   describe "#update/2" do
     test "an admin can update a global service" do
       global = insert(:global_service)
