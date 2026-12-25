@@ -146,6 +146,12 @@ const PR_TABLE_COLUMNS = [
   getColLinkout('small'),
 ]
 
+// outranks the chip's own '&&' padding
+const COMPACT_CHIP_CSS = {
+  '&&&': { padding: '0 4px' },
+  '.children': { lineHeight: '14px' },
+}
+
 // A job's PRs as a chip: a single one by its number, opening it; several by
 // their count, listed in a modal. Nothing renders without any.
 export function WorkbenchJobPrChip({
@@ -153,6 +159,7 @@ export function WorkbenchJobPrChip({
   fillLevel,
   status,
   iconOnly = false,
+  compact = false,
 }: {
   pullRequests?: Nullable<ReadonlyArray<Nullable<PullRequestBasicFragment>>>
   fillLevel?: ChipProps['fillLevel']
@@ -161,6 +168,8 @@ export function WorkbenchJobPrChip({
   // a single PR shows just its status icon (several still show their count),
   // for tight spaces; its number and title are in the tooltip
   iconOnly?: boolean
+  // as tall as a caption line, to sit inline in one
+  compact?: boolean
 }) {
   const [modalOpen, setModalOpen] = useState(false)
   const prs = pullRequests?.filter(isNonNullable) ?? []
@@ -183,6 +192,7 @@ export function WorkbenchJobPrChip({
         size="small"
         clickable
         fillLevel={fillLevel}
+        css={compact ? COMPACT_CHIP_CSS : undefined}
         tooltip={
           single
             ? [showLabel ? null : label, single.title || single.url]
@@ -199,12 +209,12 @@ export function WorkbenchJobPrChip({
         }}
       >
         <Flex
-          gap="xsmall"
+          gap={compact ? 'xxsmall' : 'xsmall'}
           align="center"
         >
           <PrStatusIcon
             status={status ?? jobPrStatus(prs)}
-            size={12}
+            size={compact ? 10 : 12}
           />
           {showLabel && <span css={{ whiteSpace: 'nowrap' }}>{label}</span>}
         </Flex>

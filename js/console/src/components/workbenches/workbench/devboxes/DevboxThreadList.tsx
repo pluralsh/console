@@ -458,27 +458,47 @@ export function ThreadRow({
     </Chip>
   )
 
-  // a thread reads on two lines, its title over its agent and age; a
-  // subagent, on one, indented under its parent, with no agent or menu
+  const prChip = (
+    <PrChipSC>
+      <WorkbenchJobPrChip
+        pullRequests={prs}
+        status={prs && pullRequestsStatus(prs)}
+        fillLevel={0}
+        compact
+      />
+    </PrChipSC>
+  )
+  const hasPrs = !!prs?.length
+  const label = agentLabel(thread.agent)
+
+  // a thread reads on two lines, its title over its agent, PRs and age; a
+  // subagent, on one, indented under its parent, with no agent or menu. The
+  // button stretches over the whole row, the PR chip and menu sit above it,
+  // so opening a PR doesn't also select the thread
   return (
     <ThreadRowSC
       $selected={selected}
       $nested={nested}
     >
-      <ThreadButtonSC
-        type="button"
-        onClick={onSelect}
-        aria-current={selected}
-        title={
-          thread.lastActivityAt
-            ? `${threadTitle(thread)} · ${fromNow(thread.lastActivityAt)}`
-            : threadTitle(thread)
-        }
-      >
+      <ThreadBodySC>
         <ThreadLineSC>
-          {unread && <UnreadDotSC aria-label="unread" />}
-          <ThreadTitleSC $unread={unread}>{threadTitle(thread)}</ThreadTitleSC>
+          <ThreadButtonSC
+            type="button"
+            onClick={onSelect}
+            aria-current={selected}
+            title={
+              thread.lastActivityAt
+                ? `${threadTitle(thread)} · ${fromNow(thread.lastActivityAt)}`
+                : threadTitle(thread)
+            }
+          >
+            {unread && <UnreadDotSC aria-label="unread" />}
+            <ThreadTitleSC $unread={unread}>
+              {threadTitle(thread)}
+            </ThreadTitleSC>
+          </ThreadButtonSC>
           {stateChip}
+          {nested && hasPrs && prChip}
           {nested && age && <AgeSC>{age}</AgeSC>}
         </ThreadLineSC>
         {!nested && (
@@ -489,22 +509,23 @@ export function ThreadRow({
                 size={12}
               />
             </AgentIconSC>
-            <MetaTextSC>
-              {[agentLabel(thread.agent), age].filter(Boolean).join(' · ')}
-            </MetaTextSC>
+            {hasPrs ? (
+              <>
+                {label && <MetaTextSC>{label}</MetaTextSC>}
+                {prChip}
+                {age && <AgeSC>{age}</AgeSC>}
+              </>
+            ) : (
+              <MetaTextSC>
+                {[label, age].filter(Boolean).join(' · ')}
+              </MetaTextSC>
+            )}
           </ThreadMetaSC>
         )}
-      </ThreadButtonSC>
-      {/* beside the thread's button, so opening a PR doesn't also select the thread */}
-      <WorkbenchJobPrChip
-        pullRequests={prs}
-        status={prs && pullRequestsStatus(prs)}
-        fillLevel={0}
-        iconOnly
-      />
-      {/* a top-level row's last slot is always there, so idle PR chips line
-          up: the +/- when it has subagents, else where the menu shows on
-          hover. With a +/- there, the menu shows just before it instead */}
+      </ThreadBodySC>
+      {/* a top-level row's last slot is always there: the +/- when it has
+          subagents, else where the menu shows on hover. With a +/- there, the
+          menu shows just before it instead */}
       {expander && actions && (
         <ActionsSC className="thread-actions">{actions}</ActionsSC>
       )}
@@ -662,6 +683,7 @@ const ListSC = styled.div({ display: 'flex', flexDirection: 'column' })
 
 const ThreadRowSC = styled.div<{ $selected: boolean; $nested: boolean }>(
   ({ theme, $selected, $nested }) => ({
+    position: 'relative',
     display: 'flex',
     alignItems: 'center',
     gap: theme.spacing.xxsmall,
@@ -673,8 +695,7 @@ const ThreadRowSC = styled.div<{ $selected: boolean; $nested: boolean }>(
       : 'transparent',
     '&:hover': { backgroundColor: theme.colors['fill-zero-hover'] },
     // the menu takes no room until the row is hovered, focused or the menu is
-    // open, so idle rows' PR chips line up at the row's end; showing it moves
-    // the chip left
+    // open, leaving idle rows' titles the width
     '.thread-actions': { display: 'none' },
     '&:hover .thread-actions, &:focus-within .thread-actions, & .thread-actions:has([aria-expanded="true"])':
       { display: 'flex' },
@@ -696,17 +717,45 @@ const ExpanderSC = styled.button(({ theme }) => ({
   '&:focus-visible': { outline: theme.borders['outline-focused'] },
 }))
 
-const ThreadButtonSC = styled.button(({ theme }) => ({
-  ...theme.partials.reset.button,
+const ThreadBodySC = styled.div(({ theme }) => ({
   flex: 1,
   minWidth: 0,
   display: 'flex',
   flexDirection: 'column',
   gap: theme.spacing.xxxsmall,
   padding: `${theme.spacing.xsmall} 0`,
+}))
+
+// its ::after covers the whole row, so all of it selects the thread
+const ThreadButtonSC = styled.button(({ theme }) => ({
+  ...theme.partials.reset.button,
+  flex: 1,
+  minWidth: 0,
+  display: 'flex',
+  alignItems: 'center',
+  gap: theme.spacing.xsmall,
   textAlign: 'left',
   color: theme.colors.text,
+  '&::after': {
+    content: '""',
+    position: 'absolute',
+    inset: 0,
+    cursor: 'pointer',
+  },
+  '&:focus-visible': { outline: 'none' },
+  '&:focus-visible::after': {
+    outline: theme.borders['outline-focused'],
+    outlineOffset: -1,
+  },
 }))
+
+// above the row's button
+const PrChipSC = styled.span({
+  position: 'relative',
+  zIndex: 1,
+  display: 'flex',
+  flexShrink: 0,
+})
 
 const ThreadLineSC = styled.span(({ theme }) => ({
   display: 'flex',
@@ -722,9 +771,16 @@ const AgeSC = styled.span(({ theme }) => ({
   whiteSpace: 'nowrap',
 }))
 
-const ActionsSC = styled.span({ alignItems: 'center' })
+// above the row's button
+const ActionsSC = styled.span({
+  position: 'relative',
+  zIndex: 1,
+  alignItems: 'center',
+})
 
 const EndSlotSC = styled.span({
+  position: 'relative',
+  zIndex: 1,
   display: 'flex',
   flexShrink: 0,
   justifyContent: 'center',
@@ -750,6 +806,8 @@ const ThreadMetaSC = styled.span(({ theme }) => ({
   gap: theme.spacing.xxsmall,
   minWidth: 0,
   color: theme.colors['text-xlight'],
+  // a little more room around the PR chip than between icon and label
+  [`& > ${PrChipSC}`]: { margin: `0 ${theme.spacing.xxxsmall}` },
 }))
 
 const AgentIconSC = styled.span({ display: 'flex', flexShrink: 0 })

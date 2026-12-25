@@ -82,12 +82,25 @@ describe('ThreadRow', () => {
     vi.restoreAllMocks()
   })
 
-  it('shows a single pull request as just its icon, opening it without selecting the thread', () => {
+  it('shows a single pull request by its number in the meta line, before the age, opening it without selecting the thread', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-21T12:00:00Z') })
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
-    const onSelect = renderRow([pr(4762, PrStatus.Merged)])
+    const onSelect = renderRow([pr(4762, PrStatus.Merged)], {
+      thread: { lastActivityAt: '2026-12-21T11:55:00Z' },
+    })
+    vi.useRealTimers()
 
-    expect(screen.queryByText('#4762')).toBeNull()
-    fireEvent.click(screen.getByLabelText('Pull request #4762'))
+    const chip = screen.getByText('#4762')
+    const age = screen.getByText('5m')
+    expect(screen.getByText('Claude Code')).toBeTruthy()
+    // the chip sits on the second line, ahead of the age
+    expect(chip.compareDocumentPosition(age)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    )
+    // and outside the row's button, so the two don't nest
+    expect(chip.closest('button[aria-current]')).toBeNull()
+
+    fireEvent.click(chip)
     expect(open).toHaveBeenCalledWith(
       'https://github.com/pluralsh/console/pull/4762',
       '_blank',
@@ -128,7 +141,7 @@ describe('ThreadRow', () => {
     expect(screen.getByText('Claude Code · 5m')).toBeTruthy()
     expect(screen.getByText('menu').closest('.thread-actions')).toBeTruthy()
     expect(
-      screen.getByText('Docker daemon').closest('button')?.querySelector('svg')
+      screen.getByText('Claude Code · 5m').parentElement?.querySelector('svg')
     ).toBeTruthy()
   })
 
@@ -141,9 +154,7 @@ describe('ThreadRow', () => {
     vi.useRealTimers()
     expect(screen.getByText('2h')).toBeTruthy()
     expect(screen.queryByText(/Claude Code/)).toBeNull()
-    expect(
-      screen.getByText('Docker daemon').closest('button')?.querySelector('svg')
-    ).toBeNull()
+    expect(document.querySelector('svg')).toBeNull()
   })
 })
 
