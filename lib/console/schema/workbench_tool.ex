@@ -271,11 +271,13 @@ defmodule Console.Schema.WorkbenchTool do
         field :method,       HttpMethod
         field :function,     :boolean, default: false
 
-        # a secret header's value is never returned over graphql, see `secret_header?/1`
+        # a secret header's value is never returned over graphql, see `secret_header?/1`, and is kept encrypted in
+        # `value_secret` (`value` is only set for non-secret headers, and legacy ones saved before secrets existed)
         embeds_many :headers, Header, on_replace: :delete do
-          field :name,   :string
-          field :value,  :string
-          field :secret, :boolean, default: true
+          field :name,         :string
+          field :value,        :string
+          field :value_secret, EncryptedString
+          field :secret,       :boolean, default: true
         end
 
         field :body,         :string
@@ -754,7 +756,20 @@ defmodule Console.Schema.WorkbenchTool do
     |> cast(attrs, ~w(name value secret)a)
     |> validate_required([:name, :value])
     |> validate_exclusion(:value, [@obfuscated_header_value], message: "is hidden, enter the header's value again")
+    |> encrypt_header_value()
   end
+
+  defp encrypt_header_value(%Ecto.Changeset{valid?: true} = cs) do
+    case secret_header?(%{secret: get_field(cs, :secret)}) do
+      true -> cs |> put_change(:value_secret, get_field(cs, :value)) |> put_change(:value, nil)
+      false -> put_change(cs, :value_secret, nil)
+    end
+  end
+  defp encrypt_header_value(cs), do: cs
+
+  @doc "The value an http header is sent with, wherever it's stored, see `encrypt_header_value/1`"
+  def header_value(%{value_secret: v}) when is_binary(v), do: v
+  def header_value(%{value: v}), do: v
 
   @doc "The value graphql returns in place of a secret header's, see `secret_header?/1`"
   def obfuscated_header_value, do: @obfuscated_header_value
@@ -767,7 +782,7 @@ defmodule Console.Schema.WorkbenchTool do
   # keeps its stored value: the nth header of a name sent back takes the nth stored secret value of that name, so
   # repeated headers keep their own values
   defp restore_secret_headers(%{} = attrs, %{headers: [_ | _] = existing}) do
-    secrets = existing |> Enum.filter(&secret_header?/1) |> Enum.group_by(& &1.name, & &1.value)
+    secrets = existing |> Enum.filter(&secret_header?/1) |> Enum.group_by(& &1.name, &header_value/1)
     Map.new(attrs, fn
       {k, [_ | _] = headers} when k in [:headers, "headers"] ->
         {headers, _} = Enum.map_reduce(headers, secrets, &restore_header/2)
