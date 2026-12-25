@@ -14545,7 +14545,6 @@ export type RootQueryType = {
   temporaryCredentialRequests?: Maybe<TemporaryCredentialRequestConnection>;
   /** temporary credentials you can request or approve */
   temporaryCredentials?: Maybe<TemporaryCredentialConnection>;
-  temporaryToken?: Maybe<Scalars['String']['output']>;
   /** exchanges a kubeconfig token for user info */
   tokenExchange?: Maybe<User>;
   unreadAppNotifications?: Maybe<Scalars['Int']['output']>;
@@ -26451,11 +26450,6 @@ export type RefreshQueryVariables = Exact<{
 
 
 export type RefreshQuery = { __typename?: 'RootQueryType', refresh?: { __typename?: 'User', jwt?: string | null, id: string, pluralId?: string | null, name: string, email: string, profile?: string | null, backgroundColor?: string | null, readTimestamp?: string | null, homepage?: Homepage | null, refreshToken?: { __typename?: 'RefreshToken', id: string, token: string, insertedAt?: string | null, updatedAt?: string | null } | null, emailSettings?: { __typename?: 'EmailSettings', digest?: boolean | null } | null, roles?: { __typename?: 'UserRoles', admin?: boolean | null } | null, personas?: Array<{ __typename?: 'Persona', id: string, name: string, description?: string | null, role?: PersonaRole | null, bindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null, configuration?: { __typename?: 'PersonaConfiguration', all?: boolean | null, deployments?: { __typename?: 'PersonaDeployment', addOns?: boolean | null, clusters?: boolean | null, pipelines?: boolean | null, providers?: boolean | null, repositories?: boolean | null, services?: boolean | null } | null, home?: { __typename?: 'PersonaHome', manager?: boolean | null, security?: boolean | null } | null, flows?: { __typename?: 'PersonaFlows', permissions?: boolean | null, startWorkbenchJob?: boolean | null, pipelines?: boolean | null, previews?: boolean | null, workbenches?: boolean | null } | null, sidebar?: { __typename?: 'PersonaSidebar', audits?: boolean | null, flows?: boolean | null, kubernetes?: boolean | null, pullRequests?: boolean | null, settings?: boolean | null, backups?: boolean | null, stacks?: boolean | null, workbenches?: boolean | null, security?: boolean | null, cost?: boolean | null, cd?: boolean | null, ai?: boolean | null } | null, services?: { __typename?: 'PersonaServices', configuration?: boolean | null, secrets?: boolean | null } | null, settings?: { __typename?: 'PersonaSettings', accessTokens?: boolean | null, ai?: boolean | null, audits?: boolean | null, chatbots?: boolean | null, cloudConnections?: boolean | null, global?: boolean | null, notifications?: boolean | null, projects?: boolean | null, userManagement?: boolean | null, webhooks?: boolean | null } | null, ai?: { __typename?: 'PersonaAi', pr?: boolean | null } | null } | null } | null> | null } | null };
-
-export type TemporaryTokenQueryVariables = Exact<{ [key: string]: never; }>;
-
-
-export type TemporaryTokenQuery = { __typename?: 'RootQueryType', temporaryToken?: string | null };
 
 export type SignInMutationVariables = Exact<{
   email: Scalars['String']['input'];
@@ -40416,41 +40410,6 @@ export type RefreshQueryHookResult = ReturnType<typeof useRefreshQuery>;
 export type RefreshLazyQueryHookResult = ReturnType<typeof useRefreshLazyQuery>;
 export type RefreshSuspenseQueryHookResult = ReturnType<typeof useRefreshSuspenseQuery>;
 export type RefreshQueryResult = Apollo.QueryResult<RefreshQuery, RefreshQueryVariables>;
-
-/**
- * __useTemporaryTokenQuery__
- *
- * To run a query within a React component, call `useTemporaryTokenQuery` and pass it any options that fit your needs.
- * When your component renders, `useTemporaryTokenQuery` returns an object from Apollo Client that contains loading, error, and data properties
- * you can use to render your UI.
- *
- * @param baseOptions options that will be passed into the query, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options;
- *
- * @example
- * const { data, loading, error } = useTemporaryTokenQuery({
- *   variables: {
- *   },
- * });
- */
-export function useTemporaryTokenQuery(baseOptions?: Apollo.QueryHookOptions<TemporaryTokenQuery, TemporaryTokenQueryVariables>) {
-        const options = {...defaultOptions, ...baseOptions}
-        return Apollo.useQuery<TemporaryTokenQuery, TemporaryTokenQueryVariables>(Operations.TemporaryToken, options);
-      }
-export function useTemporaryTokenLazyQuery(baseOptions?: Apollo.LazyQueryHookOptions<TemporaryTokenQuery, TemporaryTokenQueryVariables>) {
-          const options = {...defaultOptions, ...baseOptions}
-          return Apollo.useLazyQuery<TemporaryTokenQuery, TemporaryTokenQueryVariables>(Operations.TemporaryToken, options);
-        }
-// @ts-ignore
-export function useTemporaryTokenSuspenseQuery(baseOptions?: Apollo.SuspenseQueryHookOptions<TemporaryTokenQuery, TemporaryTokenQueryVariables>): Apollo.UseSuspenseQueryResult<TemporaryTokenQuery, TemporaryTokenQueryVariables>;
-export function useTemporaryTokenSuspenseQuery(baseOptions?: Apollo.SkipToken | Apollo.SuspenseQueryHookOptions<TemporaryTokenQuery, TemporaryTokenQueryVariables>): Apollo.UseSuspenseQueryResult<TemporaryTokenQuery | undefined, TemporaryTokenQueryVariables>;
-export function useTemporaryTokenSuspenseQuery(baseOptions?: Apollo.SkipToken | Apollo.SuspenseQueryHookOptions<TemporaryTokenQuery, TemporaryTokenQueryVariables>) {
-          const options = baseOptions === Apollo.skipToken ? baseOptions : {...defaultOptions, ...baseOptions}
-          return Apollo.useSuspenseQuery<TemporaryTokenQuery, TemporaryTokenQueryVariables>(Operations.TemporaryToken, options);
-        }
-export type TemporaryTokenQueryHookResult = ReturnType<typeof useTemporaryTokenQuery>;
-export type TemporaryTokenLazyQueryHookResult = ReturnType<typeof useTemporaryTokenLazyQuery>;
-export type TemporaryTokenSuspenseQueryHookResult = ReturnType<typeof useTemporaryTokenSuspenseQuery>;
-export type TemporaryTokenQueryResult = Apollo.QueryResult<TemporaryTokenQuery, TemporaryTokenQueryVariables>;
 export type SignInMutationFn = Apollo.MutationFunction<SignInMutation, SignInMutationVariables>;
 
 /**
@@ -48868,7 +48827,6 @@ export const namedOperations = {
     LoginInfo: 'LoginInfo',
     Invite: 'Invite',
     Refresh: 'Refresh',
-    TemporaryToken: 'TemporaryToken',
     LogAggregation: 'LogAggregation',
     LogLabels: 'LogLabels',
     LogAggregationBuckets: 'LogAggregationBuckets',

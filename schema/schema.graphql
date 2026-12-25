@@ -32,8 +32,6 @@ type RootQueryType {
 
   notifications(after: String, first: Int, before: String, last: Int, all: Boolean): NotificationConnection
 
-  temporaryToken: String
-
   accessTokens(after: String, first: Int, before: String, last: Int): AccessTokenConnection
 
   accessToken(id: ID, token: String): AccessToken

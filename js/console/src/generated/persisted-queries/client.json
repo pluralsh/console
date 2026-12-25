@@ -1762,11 +1762,6 @@
          "name": "Refresh",
          "body": "query Refresh($token: String!) {\n  refresh(token: $token) {\n    ...User\n    jwt\n    refreshToken {\n      ...RefreshToken\n      __typename\n    }\n    __typename\n  }\n}\n\nfragment User on User {\n  id\n  pluralId\n  name\n  email\n  emailSettings {\n    digest\n    __typename\n  }\n  profile\n  backgroundColor\n  readTimestamp\n  roles {\n    admin\n    __typename\n  }\n  personas {\n    ...Persona\n    __typename\n  }\n  homepage\n  __typename\n}\n\nfragment Persona on Persona {\n  id\n  name\n  description\n  role\n  bindings {\n    ...PolicyBinding\n    __typename\n  }\n  configuration {\n    ...PersonaConfiguration\n    __typename\n  }\n  __typename\n}\n\nfragment PolicyBinding on PolicyBinding {\n  id\n  user {\n    id\n    name\n    email\n    __typename\n  }\n  group {\n    id\n    name\n    __typename\n  }\n  __typename\n}\n\nfragment PersonaConfiguration on PersonaConfiguration {\n  all\n  deployments {\n    addOns\n    clusters\n    pipelines\n    providers\n    repositories\n    services\n    __typename\n  }\n  home {\n    manager\n    security\n    __typename\n  }\n  flows {\n    permissions\n    startWorkbenchJob\n    pipelines\n    previews\n    workbenches\n    __typename\n  }\n  sidebar {\n    audits\n    flows\n    kubernetes\n    pullRequests\n    settings\n    backups\n    stacks\n    workbenches\n    security\n    cost\n    cd\n    ai\n    __typename\n  }\n  services {\n    configuration\n    secrets\n    __typename\n  }\n  settings {\n    accessTokens\n    ai\n    audits\n    chatbots\n    cloudConnections\n    global\n    notifications\n    projects\n    userManagement\n    webhooks\n    __typename\n  }\n  ai {\n    pr\n    __typename\n  }\n  __typename\n}\n\nfragment RefreshToken on RefreshToken {\n  id\n  token\n  insertedAt\n  updatedAt\n  __typename\n}"
       },
-      "sha256:1a86a28c3a8f487c82ecd13bc604675bc7b98c0162b0e095d39f34dc747b6c29": {
-         "type": "query",
-         "name": "TemporaryToken",
-         "body": "query TemporaryToken {\n  temporaryToken\n}"
-      },
       "sha256:1c79fc824c0466bfe7612829b743cff9c4452f15a8d61059604ba026228c1b37": {
          "type": "mutation",
          "name": "signIn",

@@ -548,15 +548,6 @@ defmodule Console.Services.Users do
     |> when_ok(:delete)
   end
 
-  # the jwt carries none of a scoped token's restrictions, so a scoped caller can't trade its token for one
-  def temporary_token(%User{scopes: [_ | _]}), do: {:error, "access tokens restricted by scopes can't create temporary tokens"}
-  def temporary_token(%User{} = user) do
-    with {:ok, token, _} <- Console.Guardian.encode_and_sign(user, %{}, ttl: {1, :hour}) do
-      handle_notify(PubSub.TemporaryTokenCreated, user)
-      {:ok, token}
-    end
-  end
-
   defp hydrate_groups(transaction, [_ | _] = groups) do
     Enum.map(groups, fn
       group when is_binary(group) -> group

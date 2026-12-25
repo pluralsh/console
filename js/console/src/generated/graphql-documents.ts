@@ -11394,11 +11394,6 @@ export const RefreshDocument = /*#__PURE__*/ gql`
 }
     ${UserFragmentDoc}
 ${RefreshTokenFragmentDoc}` as unknown as DocumentNode<Types.RefreshQuery, Types.RefreshQueryVariables>;
-export const TemporaryTokenDocument = /*#__PURE__*/ gql`
-    query TemporaryToken {
-  temporaryToken
-}
-    ` as unknown as DocumentNode<Types.TemporaryTokenQuery, Types.TemporaryTokenQueryVariables>;
 export const SignInDocument = /*#__PURE__*/ gql`
     mutation signIn($email: String!, $password: String!) {
   signIn(email: $email, password: $password) {

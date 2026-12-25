@@ -11,7 +11,7 @@ defmodule Console.Schema.Audit do
     role: 5,
     group_member: 6,
     policy: 7,
-    temp_token: 8,
+    temp_token: 8, # no longer written: temporary tokens were removed, kept for existing audit rows
     service: 9,
     cluster: 10,
     cluster_provider: 11,

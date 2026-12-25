@@ -100,10 +100,6 @@ query Refresh($token: String!) {
     }
   }
 }
-query TemporaryToken {
-  temporaryToken
-}
-
 mutation signIn($email: String!, $password: String!) {
   signIn(email: $email, password: $password) {
     ...User

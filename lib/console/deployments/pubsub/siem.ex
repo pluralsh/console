@@ -104,7 +104,7 @@ defimpl Console.PubSub.Siemable, for: [
   def siem(_), do: :ok
 end
 
-defimpl Console.PubSub.Siemable, for: [Console.PubSub.UserCreated, Console.PubSub.TemporaryTokenCreated] do
+defimpl Console.PubSub.Siemable, for: [Console.PubSub.UserCreated] do
   alias Console.Siem.{Event, Events}
 
   # the user is the item here, and acts as their own actor
