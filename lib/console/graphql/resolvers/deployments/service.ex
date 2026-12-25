@@ -124,6 +124,11 @@ defmodule Console.GraphQl.Resolvers.Deployments.Service do
       err -> err
     end
   end
+  # a template's values are as secret as its configuration, see `Deployments.template_configuration/3`
+  def helm_values(%{parent: %Console.Schema.ServiceTemplate{} = tpl} = helm, _, ctx) do
+    with {:ok, _} <- allow(tpl, actor(ctx), :write),
+      do: {:ok, Console.Schema.Service.Helm.values(helm)}
+  end
   def helm_values(%Console.Schema.Service.Helm{} = helm, _, _), do: {:ok, Console.Schema.Service.Helm.values(helm)}
   def helm_values(helm, _, _), do: {:ok, Map.get(helm, :values)}
 

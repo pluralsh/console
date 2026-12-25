@@ -150,7 +150,10 @@ defmodule Console.GraphQl.Deployments.Global do
       description: "possibly secret configuration for all spawned services, don't query this in list endpoints"
 
     field :git,         :git_ref, description: "settings to configure git for a service"
-    field :helm,        :helm_spec, description: "settings to configure helm for a service"
+    field :helm,        :helm_spec, description: "settings to configure helm for a service", resolve: fn
+      %{helm: %{} = helm} = tpl, _, _ -> {:ok, Map.put(helm, :parent, tpl)}
+      tpl, _, _ -> {:ok, tpl.helm}
+    end
     field :kustomize,   :kustomize, description: "settings for service kustomization"
     field :sync_config, :sync_config, description: "specification of how the templated service will be synced"
   end
