@@ -149,8 +149,8 @@ defmodule Console.Schema.DevboxInstanceSession do
 
   @doc """
   Where a thread sits in its lifecycle: `:needs_review` only while an interaction (a permission or question, or a
-  workbench MCP approval console raised on it) is pending, `:running` while a turn is in flight or queued, the box
-  is still starting the session, or a command the agent left running (background work) is still going, otherwise `:completed` (its last turn finished or failed, or it was closed).  `for_stages/2`
+  workbench MCP approval console raised on it) is pending, `:running` while a turn is in flight or queued or a command the agent left running (background work)
+  is still going, otherwise `:completed` (its last turn finished or failed, or it was closed).  `for_stages/2`
   is the same rule as a query.
   """
   @spec stage(map) :: :running | :needs_review | :completed
@@ -161,10 +161,6 @@ defmodule Console.Schema.DevboxInstanceSession do
   def stage(%{status: :waiting}), do: :running
   def stage(%{foreground_state: :running}), do: :running
   def stage(%{background_work: %{} = work}) when map_size(work) > 0, do: :running
-  # prompts the agent hasn't taken yet, e.g. a new thread's first while the box still starts its session
-  def stage(%{queued_prompts: [_ | _]}), do: :running
-  # the box is still starting the session (a failed start records its error)
-  def stage(%{acp_session_id: nil, error: nil, status: :active}), do: :running
   def stage(_), do: :completed
 
   def for_stages(query \\ __MODULE__, stages) do
@@ -172,16 +168,12 @@ defmodule Console.Schema.DevboxInstanceSession do
       :completed, acc ->
         dynamic([s], ^acc or s.status in ^[:closed, :deleted] or
                               (s.foreground_state not in ^[:requires_action, :running] and not s.mcp_approval_pending and
-                               s.status != ^:waiting and is_nil(s.background_work) and
-                               not fragment("coalesce(jsonb_typeof(?) = 'array' and jsonb_array_length(?) > 0, false)", s.queued_prompts, s.queued_prompts) and
-                               not (is_nil(s.acp_session_id) and is_nil(s.error))))
+                               s.status != ^:waiting and is_nil(s.background_work)))
       :running, acc ->
         dynamic([s], ^acc or (s.status not in ^[:closed, :deleted] and s.foreground_state != ^:requires_action and
                               not s.mcp_approval_pending and
                               (s.status == ^:waiting or s.foreground_state == ^:running or
-                               not is_nil(s.background_work) or
-                               fragment("coalesce(jsonb_typeof(?) = 'array' and jsonb_array_length(?) > 0, false)", s.queued_prompts, s.queued_prompts) or
-                               (is_nil(s.acp_session_id) and is_nil(s.error)))))
+                               not is_nil(s.background_work))))
       :needs_review, acc ->
         dynamic([s], ^acc or (s.status not in ^[:closed, :deleted] and
                               (s.foreground_state == ^:requires_action or s.mcp_approval_pending)))

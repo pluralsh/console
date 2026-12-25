@@ -184,16 +184,6 @@ defmodule Console.GraphQl.Deployments.DevboxQueriesTest do
       backgrounded = insert(:devbox_instance_session, instance: inst, stop_reason: "end_turn",
                                                      background_work: %{"value" => [%{"id" => "bg-1", "label" => "mix compile"}]})
       closed = insert(:devbox_instance_session, instance: inst, status: :closed)
-      # the box is still starting its session, its first prompt queued on it
-      starting = insert(:devbox_instance_session, instance: inst, acp_session_id: nil,
-                                                 queued_prompts: [%{prompt_id: "p1", text: "hi"}])
-      # still starting, before any prompt
-      opening = insert(:devbox_instance_session, instance: inst, acp_session_id: nil)
-      # its start failed
-      failed = insert(:devbox_instance_session, instance: inst, acp_session_id: nil, error: %{"message" => "boom"})
-      # a prompt waiting behind the agent's idle report
-      pending = insert(:devbox_instance_session, instance: inst, stop_reason: "end_turn",
-                                                queued_prompts: [%{prompt_id: "p2", text: "next"}])
 
       query = """
         query Instance($id: ID!, $stages: [DevboxThreadStage]) {
@@ -208,17 +198,12 @@ defmodule Console.GraphQl.Deployments.DevboxQueriesTest do
         running.id => "RUNNING",
         queued.id => "RUNNING",
         backgrounded.id => "RUNNING",
-        starting.id => "RUNNING",
-        opening.id => "RUNNING",
-        pending.id => "RUNNING",
         asking.id => "NEEDS_REVIEW",
         finished.id => "COMPLETED",
-        failed.id => "COMPLETED",
         closed.id => "COMPLETED"
       }
 
-      for {stage, expected} <- [{"RUNNING", [running, queued, backgrounded, starting, opening, pending]},
-                                {"NEEDS_REVIEW", [asking]}, {"COMPLETED", [finished, failed, closed]}] do
+      for {stage, expected} <- [{"RUNNING", [running, queued, backgrounded]}, {"NEEDS_REVIEW", [asking]}, {"COMPLETED", [finished, closed]}] do
         {:ok, %{data: %{"devboxInstance" => %{"threads" => threads}}}} =
           run_query(query, %{"id" => inst.id, "stages" => [stage]}, %{current_user: user})
 

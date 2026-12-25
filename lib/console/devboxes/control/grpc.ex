@@ -175,7 +175,9 @@ defmodule Console.Devboxes.Control.Grpc do
     # a daemon that predates `background` answers once the session exists, and leaves the first prompt to us
     with {:ok, %V1.ThreadResponse{session: session} = resp} <- call(cluster_id(inst), :create_thread, req, @thread_timeout) do
       session_id = session && Proto.to_map(session.session_id)
-      result = %{session_id: session_id, background: resp.background, prompt_accepted: resp.prompt_accepted}
+      # the box's row for the thread, its foreground and queue included, for the thread to start from
+      result = %{session_id: session_id, background: resp.background, prompt_accepted: resp.prompt_accepted,
+                 row: session && Proto.to_map(session)}
       case resp.prompt_accepted || first_prompt(inst, %{thread | acp_session_id: session_id}, opts) do
         true -> {:ok, result}
         :ok -> {:ok, result}

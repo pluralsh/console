@@ -440,6 +440,24 @@ defmodule Console.Devboxes.Ingest do
       do: {:ok, {session, session_cost(existing)}}
   end
 
+  @doc """
+  Applies the row the box answered a thread call with (CreateThread's) as its index would apply it, so the thread
+  starts from the box's own foreground and queue rather than the schema's defaults until the next report.  A newer
+  report already applied wins.
+  """
+  @spec apply_thread_row(DevboxInstanceSession.t, map | nil) :: {:ok, DevboxInstanceSession.t} | error
+  def apply_thread_row(%DevboxInstanceSession{id: id} = thread, %{} = row) do
+    with %DevboxInstanceSession{} = current <- Repo.get(DevboxInstanceSession, id),
+         {:ok, %DevboxInstanceSession{} = written} <- write_session(current.instance_id, current, row) do
+      {:ok, written}
+    else
+      nil -> {:ok, thread}
+      {:ok, nil} -> {:ok, Repo.get(DevboxInstanceSession, id)}
+      err -> err
+    end
+  end
+  def apply_thread_row(thread, _), do: {:ok, thread}
+
   defp write_session(instance_id, existing, attrs) do
     revision = attrs[:revision] || 0
     case existing do
