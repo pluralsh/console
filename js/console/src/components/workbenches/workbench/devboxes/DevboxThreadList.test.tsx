@@ -82,7 +82,7 @@ describe('ThreadRow', () => {
     vi.restoreAllMocks()
   })
 
-  it('shows a single pull request by its number in the meta line, after the age, opening it without selecting the thread', () => {
+  it('shows a single pull request as just its icon in the meta line, after the age, opening it without selecting the thread', () => {
     vi.useFakeTimers({ now: new Date('2026-12-21T12:00:00Z') })
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
     const onSelect = renderRow([pr(4762, PrStatus.Merged)], {
@@ -90,7 +90,9 @@ describe('ThreadRow', () => {
     })
     vi.useRealTimers()
 
-    const chip = screen.getByText('#4762')
+    // its number is in the label, not the line
+    expect(screen.queryByText('#4762')).toBeNull()
+    const chip = screen.getByLabelText('Pull request #4762')
     const meta = screen.getByText('Claude Code · 5m')
     // the chip sits on the second line, after the age
     expect(meta.compareDocumentPosition(chip)).toBe(
