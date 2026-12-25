@@ -59,8 +59,11 @@ defmodule Console.Deployments.Global do
   defp template_contexts(_), do: []
 
   # names rendered per cluster (see `dynamic_template/3`) couldn't be checked when the template was written, so they only
-  # bind contexts of the global service's own project, unless the template also names the context literally
-  defp scope_contexts(%ServiceTemplate{contexts: [_ | _] = rendered, inferred_contexts: [_ | _] = ids} = tpl, %ServiceTemplate{contexts: [_ | _] = raw}, %GlobalService{project_id: pid}) do
+  # bind contexts of the global service's own project, unless the template also names the context literally.  A global
+  # service without a project is left alone: writing one takes write on the deployment settings, which every project's
+  # rbac falls back to, so its writers can read every context anyway
+  defp scope_contexts(%ServiceTemplate{contexts: [_ | _] = rendered, inferred_contexts: [_ | _] = ids} = tpl, %ServiceTemplate{contexts: [_ | _] = raw}, %GlobalService{project_id: pid})
+      when is_binary(pid) do
     refused =
       Enum.zip(raw, rendered)
       |> Enum.reject(fn {raw_name, name} -> raw_name == name end)

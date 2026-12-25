@@ -207,6 +207,32 @@ defmodule Console.Deployments.GlobalTest do
       assert bound.(cluster) == MapSet.new([literal.id])
       assert bound.(other) == MapSet.new([own.id, literal.id])
     end
+
+    test "a global service without a project binds rendered names from any project" do
+      insert(:user, bot_name: "console", roles: %{admin: true})
+      cluster = insert(:cluster, tags: [%{name: "sync", value: "unscoped"}])
+      ctx = insert(:service_context, name: "#{cluster.handle}-ctx", project: insert(:project))
+
+      global = insert(:global_service,
+        template: build(:service_template,
+          repository_id: insert(:git_repository).id,
+          name: "unscoped",
+          namespace: "unscoped",
+          git: %{ref: "main", folder: "k8s"},
+          contexts: ["{{ cluster.handle }}-ctx"]
+        ),
+        context: build(:template_context, raw: %{}),
+        tags: [%{name: "sync", value: "unscoped"}]
+      )
+
+      :ok = Global.sync_clusters(global)
+
+      %{context_bindings: [binding]} =
+        Services.get_service_by_name(cluster.id, "unscoped")
+        |> Console.Repo.preload(:context_bindings)
+
+      assert binding.context_id == ctx.id
+    end
   end
 
   describe "#update/2" do
