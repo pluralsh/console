@@ -458,28 +458,48 @@ export function ThreadRow({
     </Chip>
   )
 
-  // a thread reads on two lines, its title over its agent and age; a
-  // subagent, on one, indented under its parent, with no agent or menu
+  const prChip = (
+    <PrChipSC>
+      <WorkbenchJobPrChip
+        pullRequests={prs}
+        status={prs && pullRequestsStatus(prs)}
+        fillLevel={0}
+        iconOnly
+      />
+    </PrChipSC>
+  )
+  const hasPrs = !!prs?.length
+  const label = agentLabel(thread.agent)
+
+  // a thread reads on two lines, its title over its agent, age and PRs; a
+  // subagent, on one, indented under its parent, with no agent or menu. The
+  // button stretches over the whole row, the PR chip and menu sit above it,
+  // so opening a PR doesn't also select the thread
   return (
     <ThreadRowSC
       $selected={selected}
       $nested={nested}
     >
-      <ThreadButtonSC
-        type="button"
-        onClick={onSelect}
-        aria-current={selected}
-        title={
-          thread.lastActivityAt
-            ? `${threadTitle(thread)} · ${fromNow(thread.lastActivityAt)}`
-            : threadTitle(thread)
-        }
-      >
+      <ThreadBodySC>
         <ThreadLineSC>
-          {unread && <UnreadDotSC aria-label="unread" />}
-          <ThreadTitleSC $unread={unread}>{threadTitle(thread)}</ThreadTitleSC>
+          <ThreadButtonSC
+            type="button"
+            onClick={onSelect}
+            aria-current={selected}
+            title={
+              thread.lastActivityAt
+                ? `${threadTitle(thread)} · ${fromNow(thread.lastActivityAt)}`
+                : threadTitle(thread)
+            }
+          >
+            {unread && <UnreadDotSC aria-label="unread" />}
+            <ThreadTitleSC $unread={unread}>
+              {threadTitle(thread)}
+            </ThreadTitleSC>
+          </ThreadButtonSC>
           {stateChip}
           {nested && age && <AgeSC>{age}</AgeSC>}
+          {nested && hasPrs && prChip}
         </ThreadLineSC>
         {!nested && (
           <ThreadMetaSC>
@@ -489,22 +509,19 @@ export function ThreadRow({
                 size={12}
               />
             </AgentIconSC>
-            <MetaTextSC>
-              {[agentLabel(thread.agent), age].filter(Boolean).join(' · ')}
-            </MetaTextSC>
+            <MetaTextSC>{[label, age].filter(Boolean).join(' · ')}</MetaTextSC>
+            {hasPrs && (
+              <>
+                <MetaSepSC aria-hidden>·</MetaSepSC>
+                {prChip}
+              </>
+            )}
           </ThreadMetaSC>
         )}
-      </ThreadButtonSC>
-      {/* beside the thread's button, so opening a PR doesn't also select the thread */}
-      <WorkbenchJobPrChip
-        pullRequests={prs}
-        status={prs && pullRequestsStatus(prs)}
-        fillLevel={0}
-        iconOnly
-      />
-      {/* a top-level row's last slot is always there, so idle PR chips line
-          up: the +/- when it has subagents, else where the menu shows on
-          hover. With a +/- there, the menu shows just before it instead */}
+      </ThreadBodySC>
+      {/* a top-level row's last slot is always there: the +/- when it has
+          subagents, else where the menu shows on hover. With a +/- there, the
+          menu shows just before it instead */}
       {expander && actions && (
         <ActionsSC className="thread-actions">{actions}</ActionsSC>
       )}
@@ -662,6 +679,7 @@ const ListSC = styled.div({ display: 'flex', flexDirection: 'column' })
 
 const ThreadRowSC = styled.div<{ $selected: boolean; $nested: boolean }>(
   ({ theme, $selected, $nested }) => ({
+    position: 'relative',
     display: 'flex',
     alignItems: 'center',
     gap: theme.spacing.xxsmall,
@@ -673,8 +691,7 @@ const ThreadRowSC = styled.div<{ $selected: boolean; $nested: boolean }>(
       : 'transparent',
     '&:hover': { backgroundColor: theme.colors['fill-zero-hover'] },
     // the menu takes no room until the row is hovered, focused or the menu is
-    // open, so idle rows' PR chips line up at the row's end; showing it moves
-    // the chip left
+    // open, leaving idle rows' titles the width
     '.thread-actions': { display: 'none' },
     '&:hover .thread-actions, &:focus-within .thread-actions, & .thread-actions:has([aria-expanded="true"])':
       { display: 'flex' },
@@ -696,16 +713,60 @@ const ExpanderSC = styled.button(({ theme }) => ({
   '&:focus-visible': { outline: theme.borders['outline-focused'] },
 }))
 
-const ThreadButtonSC = styled.button(({ theme }) => ({
-  ...theme.partials.reset.button,
+const ThreadBodySC = styled.div(({ theme }) => ({
   flex: 1,
   minWidth: 0,
   display: 'flex',
   flexDirection: 'column',
   gap: theme.spacing.xxxsmall,
   padding: `${theme.spacing.xsmall} 0`,
+}))
+
+// its ::after covers the whole row, so all of it selects the thread
+const ThreadButtonSC = styled.button(({ theme }) => ({
+  ...theme.partials.reset.button,
+  flex: 1,
+  minWidth: 0,
+  display: 'flex',
+  alignItems: 'center',
+  gap: theme.spacing.xsmall,
   textAlign: 'left',
   color: theme.colors.text,
+  '&::after': {
+    content: '""',
+    position: 'absolute',
+    inset: 0,
+    cursor: 'pointer',
+  },
+  '&:focus-visible': { outline: 'none' },
+  '&:focus-visible::after': {
+    outline: theme.borders['outline-focused'],
+    outlineOffset: -1,
+  },
+}))
+
+// above the row's button. The chip sits bare in the line, a little taller than
+// its text; its border and fill show on hover or focus to say it opens
+// something, the border kept transparent so showing it doesn't shift the line.
+// '&&' outranks the chip's own '&&'
+const PrChipSC = styled.span(({ theme }) => ({
+  position: 'relative',
+  zIndex: 1,
+  display: 'flex',
+  flexShrink: 0,
+  '&& > [data-clickable]': {
+    padding: `1px ${theme.spacing.xxsmall}`,
+    borderColor: 'transparent',
+    backgroundColor: 'transparent',
+    boxShadow: 'none',
+    '&:hover': {
+      borderColor: theme.colors.border,
+      backgroundColor: theme.colors['fill-one-hover'],
+    },
+    '&:focus-visible': { borderColor: theme.colors['border-outline-focused'] },
+  },
+  '.children': { lineHeight: '16px' },
+  '.children > *': { gap: theme.spacing.xxsmall },
 }))
 
 const ThreadLineSC = styled.span(({ theme }) => ({
@@ -722,9 +783,16 @@ const AgeSC = styled.span(({ theme }) => ({
   whiteSpace: 'nowrap',
 }))
 
-const ActionsSC = styled.span({ alignItems: 'center' })
+// above the row's button
+const ActionsSC = styled.span({
+  position: 'relative',
+  zIndex: 1,
+  alignItems: 'center',
+})
 
 const EndSlotSC = styled.span({
+  position: 'relative',
+  zIndex: 1,
   display: 'flex',
   flexShrink: 0,
   justifyContent: 'center',
@@ -750,7 +818,11 @@ const ThreadMetaSC = styled.span(({ theme }) => ({
   gap: theme.spacing.xxsmall,
   minWidth: 0,
   color: theme.colors['text-xlight'],
+  // the bare chip's padding stands in for the space after the dot
+  [`& > ${PrChipSC}`]: { marginLeft: `-${theme.spacing.xxsmall}` },
 }))
+
+const MetaSepSC = styled.span({ flexShrink: 0 })
 
 const AgentIconSC = styled.span({ display: 'flex', flexShrink: 0 })
 

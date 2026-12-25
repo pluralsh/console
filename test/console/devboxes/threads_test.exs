@@ -40,6 +40,64 @@ defmodule Console.Devboxes.ThreadsTest do
       assert [%{prompt_id: ^pid, text: "hi"}] = thread.queued_prompts
     end
 
+    test "a starting thread takes the box's row for it, so it reads as running until the box reports again" do
+      inst = owned_instance()
+      expect(Control.Test, :create_thread, fn _, %{id: tid}, %{prompt_id: pid} ->
+        {:ok, %{session_id: nil, background: true, prompt_accepted: true, row: %{
+          thread_id: tid,
+          status: :THREAD_STATUS_ACTIVE,
+          revision: 1,
+          foreground: %{state: :FOREGROUND_STATE_KIND_RUNNING},
+          queued_prompts: [%{prompt_id: pid, content: [%{text: %{text: "hi"}}]}]
+        }}}
+      end)
+
+      {:ok, thread} = Threads.create_thread(%{prompt: "hi"}, inst.id, inst.user)
+
+      assert thread.foreground_state == :running
+      assert thread.revision == 1
+      assert [%{text: "hi"}] = thread.queued_prompts
+      assert DevboxInstanceSession.stage(thread) == :running
+    end
+
+    test "a thread whose start failed reads as completed, its prompt still queued for a retry" do
+      inst = owned_instance()
+      expect(Control.Test, :create_thread, fn _, %{id: tid}, %{prompt_id: pid} ->
+        {:ok, %{session_id: nil, background: true, prompt_accepted: true, row: %{
+          thread_id: tid,
+          revision: 2,
+          foreground: %{state: :FOREGROUND_STATE_KIND_IDLE, stop_reason: "error", error: %{message: "boom"}},
+          queued_prompts: [%{prompt_id: pid, content: [%{text: %{text: "hi"}}]}]
+        }}}
+      end)
+
+      {:ok, thread} = Threads.create_thread(%{prompt: "hi"}, inst.id, inst.user)
+
+      assert thread.foreground_state == :idle
+      assert %{"message" => "boom"} = Repo.get!(DevboxInstanceSession, thread.id).error
+      assert [%{text: "hi"}] = thread.queued_prompts
+      assert DevboxInstanceSession.stage(thread) == :completed
+    end
+
+    test "a report the box sent while answering wins over its older answer" do
+      inst = owned_instance()
+      expect(Control.Test, :create_thread, fn _, %{id: tid}, _ ->
+        # the index landed first, with the turn already over
+        Repo.get!(DevboxInstanceSession, tid)
+        |> DevboxInstanceSession.changeset(%{revision: 3, foreground_state: :idle, stop_reason: "end_turn"})
+        |> Repo.update!()
+
+        {:ok, %{session_id: nil, background: true, prompt_accepted: true,
+                row: %{thread_id: tid, revision: 1, foreground: %{state: :FOREGROUND_STATE_KIND_RUNNING}}}}
+      end)
+
+      {:ok, thread} = Threads.create_thread(%{prompt: "hi"}, inst.id, inst.user)
+
+      assert thread.revision == 3
+      assert thread.foreground_state == :idle
+      assert thread.stop_reason == "end_turn"
+    end
+
     test "a thread waits for its session id if the agent hasn't returned one" do
       inst = owned_instance()
       expect(Control.Test, :create_thread, fn _, _, _ -> {:ok, %{}} end)

@@ -171,8 +171,11 @@ defmodule Console.Devboxes.Control.GrpcTest do
     test "starts the thread in the background with its first prompt", %{inst: inst} do
       thread = insert(:devbox_instance_session, instance: inst, user: inst.user)
 
-      {:ok, %{session_id: nil, background: true, prompt_accepted: true}} =
+      {:ok, %{session_id: nil, background: true, prompt_accepted: true, row: row}} =
         Grpc.create_thread(inst, thread, %{prompt: [%{"type" => "text", "text" => "hi"}], prompt_id: "p1"})
+
+      # the box's row for the thread comes back for the thread to start from
+      assert row.thread_id == thread.id
 
       assert_receive {:create_thread, %V1.CreateThreadRequest{background: true, prompt_id: "p1", prompt: [prompt]}}
       assert %V1.ContentBlock{block: {:text, %V1.TextContent{text: "hi"}}} = prompt

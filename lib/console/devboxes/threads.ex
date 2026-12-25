@@ -150,19 +150,26 @@ defmodule Console.Devboxes.Threads do
     |> Repo.update_all(set: [status: :deleted, updated_at: DateTime.utc_now()])
   end
 
-  defp attach_session(thread, %{session_id: id}, _) when is_binary(id) and byte_size(id) > 0 do
+  # the box decides the thread's state: its answer carries its row for the thread, which applies over the bare one
+  # inserted before the call, so the thread doesn't read as idle until the box's next report
+  defp attach_session(thread, result, first) do
+    with {:ok, thread} <- bind_session(thread, result, first),
+      do: Ingest.apply_thread_row(thread, result[:row])
+  end
+
+  defp bind_session(thread, %{session_id: id}, _) when is_binary(id) and byte_size(id) > 0 do
     thread
     |> DevboxInstanceSession.changeset(%{acp_session_id: id})
     |> Repo.update()
   end
   # the box is still starting the thread, with the first prompt queued on it: show it there until the box's report
   # of the thread replaces the queue
-  defp attach_session(thread, %{background: true} = result, first) do
+  defp bind_session(thread, %{background: true} = result, first) do
     thread
     |> DevboxInstanceSession.changeset(%{queued_prompts: first_queued(result, first)})
     |> Repo.update()
   end
-  defp attach_session(thread, _, _) do
+  defp bind_session(thread, _, _) do
     thread
     |> DevboxInstanceSession.changeset(%{status: :waiting})
     |> Repo.update()

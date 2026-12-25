@@ -377,6 +377,25 @@ defmodule Console.Devboxes.Ingest do
   def upsert_instance_index(%{instance_id: id} = attrs, %Cluster{} = cluster) do
     start_transaction()
     |> add_operation(:owned, fn _ -> owned(id, cluster) end)
+    |> apply_index(id, attrs)
+  end
+
+  @doc """
+  Applies the row the box answered a thread call with (CreateThread's) exactly as an index report carrying it
+  would be: under the same row lock and revision check, with its usage charged to the budget, and published.  So
+  the thread starts from the box's own foreground and queue rather than the schema's defaults until the box's next
+  report, and a newer report already applied wins.  The row only ever applies to `thread`.
+  """
+  @spec apply_thread_row(DevboxInstanceSession.t, map | nil) :: {:ok, DevboxInstanceSession.t} | error
+  def apply_thread_row(%DevboxInstanceSession{id: tid, instance_id: id} = thread, %{} = row) do
+    start_transaction()
+    |> apply_index(id, %{sessions: [Map.put(row, :thread_id, tid)]})
+    |> when_ok(fn _ -> Repo.get(DevboxInstanceSession, tid) || thread end)
+  end
+  def apply_thread_row(thread, _), do: {:ok, thread}
+
+  defp apply_index(xact, id, attrs) do
+    xact
     |> add_operation(:sessions, fn _ -> upsert_rows(attrs[:sessions] || [], &upsert_session(id, &1)) end)
     |> add_operation(:interactions, fn _ -> upsert_rows(attrs[:interactions] || [], &upsert_interaction(id, &1)) end)
     |> add_operation(:turns, fn _ ->

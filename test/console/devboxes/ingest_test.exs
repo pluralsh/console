@@ -777,6 +777,38 @@ defmodule Console.Devboxes.IngestTest do
       assert refetch(wb).budget.last == 850
     end
 
+    test "a thread call's row applies like a report: charged once, older than a stored report it's skipped, only ever to its own thread" do
+      wb = insert(:workbench, budget: %Workbench.Budget{enabled: true, maximum: 1_000, min_free: 1, unit: :token, last: 1_000, last_updated: DateTime.utc_now()})
+      inst = insert(:devbox_instance, workbench: wb)
+      thread = insert(:devbox_instance_session, instance: inst, acp_session_id: nil)
+      other = insert(:devbox_instance_session, instance: inst, foreground_state: :idle)
+      row = %{thread_id: other.id, revision: 2, foreground: %{state: :FOREGROUND_STATE_KIND_RUNNING},
+              usage: %{total_tokens: 100, cost: %{amount: 0.5}}}
+
+      {:ok, applied} = Ingest.apply_thread_row(thread, row)
+
+      assert applied.id == thread.id
+      assert applied.foreground_state == :running
+      assert refetch(other).foreground_state == :idle
+      # the usage it carried is spent, as an index report's would be
+      assert refetch(wb).budget.last == 900
+      assert_receive {:event, %PubSub.DevboxThreadUpdated{item: %{id: id}}}
+      assert id == thread.id
+
+      # the box's report of the same revision is already applied, so it's neither written nor charged again
+      report = %{instance_id: inst.id, sessions: [%{row | thread_id: thread.id}]}
+      {:ok, %{sessions_applied: 0}} = Ingest.upsert_instance_index(report, inst.devbox.cluster)
+      assert refetch(wb).budget.last == 900
+
+      # and a newer report stored first wins over an older row
+      {:ok, _} = Ingest.upsert_instance_index(%{instance_id: inst.id, sessions: [
+        %{thread_id: thread.id, revision: 4, foreground: %{state: :FOREGROUND_STATE_KIND_REQUIRES_ACTION}}
+      ]}, inst.devbox.cluster)
+      {:ok, stale} = Ingest.apply_thread_row(thread, %{row | revision: 3})
+      assert stale.foreground_state == :requires_action
+      assert stale.revision == 4
+    end
+
     test "it stores the token breakdown the daemon reports" do
       inst = insert(:devbox_instance)
       thread = insert(:devbox_instance_session, instance: inst)

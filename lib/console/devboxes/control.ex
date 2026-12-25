@@ -45,6 +45,7 @@ defmodule Console.Devboxes.Control do
   `{:ok, %{session_id, background, prompt_accepted}}`: a box that starts threads in the background answers before
   the session exists (no `session_id`, `background: true`) with the first prompt queued (`prompt_accepted`); an
   older one answers with the session, and the first prompt is sent after it (a failure there is `prompt_error`).
+  `row`, when the box sent one, is its row for the thread, as its index would report it.
   """
   @callback create_thread(instance, thread, opts :: map) :: result
   @doc "The agents' own `session/list`; resolves to `{:ok, [%{agent, session_id, title, cwd, updated_at}]}`"
