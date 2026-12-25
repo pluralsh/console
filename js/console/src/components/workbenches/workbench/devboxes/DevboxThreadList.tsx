@@ -464,7 +464,6 @@ export function ThreadRow({
         pullRequests={prs}
         status={prs && pullRequestsStatus(prs)}
         fillLevel={0}
-        compact
       />
     </PrChipSC>
   )
@@ -510,7 +509,12 @@ export function ThreadRow({
               />
             </AgentIconSC>
             <MetaTextSC>{[label, age].filter(Boolean).join(' · ')}</MetaTextSC>
-            {hasPrs && prChip}
+            {hasPrs && (
+              <>
+                <MetaSepSC aria-hidden>·</MetaSepSC>
+                {prChip}
+              </>
+            )}
           </ThreadMetaSC>
         )}
       </ThreadBodySC>
@@ -740,13 +744,29 @@ const ThreadButtonSC = styled.button(({ theme }) => ({
   },
 }))
 
-// above the row's button
-const PrChipSC = styled.span({
+// above the row's button. The chip sits bare in the line, a little taller than
+// its text; its border and fill show on hover or focus to say it opens
+// something, the border kept transparent so showing it doesn't shift the line.
+// '&&' outranks the chip's own '&&'
+const PrChipSC = styled.span(({ theme }) => ({
   position: 'relative',
   zIndex: 1,
   display: 'flex',
   flexShrink: 0,
-})
+  '&& > [data-clickable]': {
+    padding: `1px ${theme.spacing.xxsmall}`,
+    borderColor: 'transparent',
+    backgroundColor: 'transparent',
+    boxShadow: 'none',
+    '&:hover': {
+      borderColor: theme.colors.border,
+      backgroundColor: theme.colors['fill-one-hover'],
+    },
+    '&:focus-visible': { borderColor: theme.colors['border-outline-focused'] },
+  },
+  '.children': { lineHeight: '16px' },
+  '.children > *': { gap: theme.spacing.xxsmall },
+}))
 
 const ThreadLineSC = styled.span(({ theme }) => ({
   display: 'flex',
@@ -797,9 +817,11 @@ const ThreadMetaSC = styled.span(({ theme }) => ({
   gap: theme.spacing.xxsmall,
   minWidth: 0,
   color: theme.colors['text-xlight'],
-  // a little more room before the PR chip than between icon and label
-  [`& > ${PrChipSC}`]: { marginLeft: theme.spacing.xxxsmall },
+  // the bare chip's padding stands in for the space after the dot
+  [`& > ${PrChipSC}`]: { marginLeft: `-${theme.spacing.xxsmall}` },
 }))
+
+const MetaSepSC = styled.span({ flexShrink: 0 })
 
 const AgentIconSC = styled.span({ display: 'flex', flexShrink: 0 })
 

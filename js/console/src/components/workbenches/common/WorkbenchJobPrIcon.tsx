@@ -22,7 +22,7 @@ import {
 } from 'generated/graphql'
 import { isEmpty } from 'lodash'
 import { useState } from 'react'
-import { DefaultTheme, useTheme } from 'styled-components'
+import { useTheme } from 'styled-components'
 import { Edge } from 'utils/graphql'
 import { isNonNullable } from 'utils/isNonNullable'
 
@@ -146,24 +146,6 @@ const PR_TABLE_COLUMNS = [
   getColLinkout('small'),
 ]
 
-// outranks the chip's own '&&' styles. Bare until hovered or focused, when its
-// border shows that it opens something; the border stays, transparent, so
-// showing it doesn't shift the line
-const compactChipCss = (theme: DefaultTheme) => ({
-  '&&&': {
-    padding: '1px 6px',
-    borderColor: 'transparent',
-    backgroundColor: 'transparent',
-    boxShadow: 'none',
-    '&:hover': {
-      borderColor: theme.colors.border,
-      backgroundColor: theme.colors['fill-one-hover'],
-    },
-    '&:focus-visible': { borderColor: theme.colors['border-outline-focused'] },
-  },
-  '.children': { lineHeight: '16px' },
-})
-
 // A job's PRs as a chip: a single one by its number, opening it; several by
 // their count, listed in a modal. Nothing renders without any.
 export function WorkbenchJobPrChip({
@@ -171,7 +153,6 @@ export function WorkbenchJobPrChip({
   fillLevel,
   status,
   iconOnly = false,
-  compact = false,
 }: {
   pullRequests?: Nullable<ReadonlyArray<Nullable<PullRequestBasicFragment>>>
   fillLevel?: ChipProps['fillLevel']
@@ -180,11 +161,7 @@ export function WorkbenchJobPrChip({
   // a single PR shows just its status icon (several still show their count),
   // for tight spaces; its number and title are in the tooltip
   iconOnly?: boolean
-  // a little taller than a caption line, to sit inline in one, its border
-  // only on hover
-  compact?: boolean
 }) {
-  const theme = useTheme()
   const [modalOpen, setModalOpen] = useState(false)
   const prs = pullRequests?.filter(isNonNullable) ?? []
   if (isEmpty(prs)) return null
@@ -206,7 +183,6 @@ export function WorkbenchJobPrChip({
         size="small"
         clickable
         fillLevel={fillLevel}
-        css={compact ? compactChipCss(theme) : undefined}
         tooltip={
           single
             ? [showLabel ? null : label, single.title || single.url]
@@ -223,7 +199,7 @@ export function WorkbenchJobPrChip({
         }}
       >
         <Flex
-          gap={compact ? 'xxsmall' : 'xsmall'}
+          gap="xsmall"
           align="center"
         >
           <PrStatusIcon
