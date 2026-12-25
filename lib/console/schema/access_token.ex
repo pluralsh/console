@@ -67,17 +67,14 @@ defmodule Console.Schema.AccessToken do
     |> cast(attrs, ~w(api apis ids identifier)a)
   end
 
+  # a token with no scopes, or a scope naming no api (which matches every api, see `Console.Users.AccessTokens`), isn't
+  # restricted at all, so neither can be within the service account's allowed scopes
   defp validate_allowed_scopes(changeset, [_ | _] = allowed_scopes) do
-    requested_scopes =
-      changeset
-      |> get_field(:scopes, [])
-      |> Enum.flat_map(fn scope -> List.wrap(scope.api) ++ List.wrap(scope.apis) end)
-      |> MapSet.new()
+    requested = Enum.map(get_field(changeset, :scopes) || [], fn scope -> List.wrap(scope.api) ++ List.wrap(scope.apis) end)
 
-    if MapSet.subset?(requested_scopes, MapSet.new(allowed_scopes)) do
-      changeset
-    else
-      add_error(changeset, :scopes, "must be a subset of the service account's allowed scopes")
+    case requested != [] && Enum.all?(requested, &(&1 != [])) && MapSet.subset?(MapSet.new(List.flatten(requested)), MapSet.new(allowed_scopes)) do
+      true -> changeset
+      false -> add_error(changeset, :scopes, "must be a subset of the service account's allowed scopes")
     end
   end
   defp validate_allowed_scopes(changeset, _), do: changeset

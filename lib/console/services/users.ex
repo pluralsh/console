@@ -378,11 +378,16 @@ defmodule Console.Services.Users do
   """
   @spec create_api_access_token(map, User.t) :: token_resp
   def create_api_access_token(args, %User{} = user) do
-    with :ok <- not_the_console(user),
+    with :ok <- not_scoped(user),
+         :ok <- not_the_console(user),
          :ok <- static_tokens_allowed(),
          :ok <- unscoped_token_allowed(args),
       do: create_access_token(args, user)
   end
+
+  # a caller authenticated with a scoped token can't mint tokens for itself, or it could trade those scopes for none
+  defp not_scoped(%User{scopes: [_ | _]}), do: {:error, "access tokens restricted by scopes can't create access tokens"}
+  defp not_scoped(_), do: :ok
 
   # the console's own user is only ever the console, reaching clusters with jwts it mints for itself (see
   # Console.Guardian.internal_claim/0), never something anyone holds a credential for
