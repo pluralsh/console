@@ -235,6 +235,34 @@ defmodule Console.Deployments.GlobalTest do
     end
   end
 
+  describe "moving between projects" do
+    test "a global service's project can only be changed or cleared with write where it ends up" do
+      user = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+      other = insert(:project, write_bindings: [%{user_id: user.id}])
+      global = insert(:global_service, project: project)
+
+      {:error, _} = Global.update(%{project_id: nil}, global.id, user)
+      {:error, _} = Global.update(%{project_id: insert(:project).id}, global.id, user)
+      assert refetch(global).project_id == project.id
+
+      {:ok, moved} = Global.update(%{project_id: other.id}, global.id, user)
+      assert moved.project_id == other.id
+    end
+
+    test "a managed namespace's project can only be changed or cleared with write where it ends up" do
+      user = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+      ns = insert(:managed_namespace, project: project)
+
+      {:error, _} = Global.update_managed_namespace(%{project_id: nil}, ns.id, user)
+      {:error, _} = Global.update_managed_namespace(%{project_id: insert(:project).id}, ns.id, user)
+      assert refetch(ns).project_id == project.id
+
+      {:ok, _} = Global.update_managed_namespace(%{name: "renamed"}, ns.id, user)
+    end
+  end
+
   describe "#update/2" do
     test "an admin can update a global service" do
       global = insert(:global_service)

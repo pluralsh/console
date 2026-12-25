@@ -55,6 +55,15 @@ defmodule Console.Deployments.Global do
   end
   defp validate_contexts(tpl, _, _), do: {:ok, tpl}
 
+  # write is checked again as saved, so a project can't be changed (or cleared, which targets every cluster) without write
+  # where it ends up
+  defp allow_moved(resource, %User{} = user) do
+    case allow(resource, user, :write) do
+      {:ok, _} = ok -> ok
+      _ -> {:error, "you need write access to the project this is moved to"}
+    end
+  end
+
   defp template_contexts(%ServiceTemplate{contexts: [_ | _] = names}), do: names
   defp template_contexts(_), do: []
 
@@ -135,6 +144,7 @@ defmodule Console.Deployments.Global do
       |> GlobalService.changeset(attrs)
       |> Repo.update()
     end)
+    |> add_operation(:moved, fn %{global: global} -> allow_moved(get!(global.id), user) end)
     |> add_operation(:contexts, fn %{global: global, fetch: prev} ->
       validate_contexts(Repo.preload(global, [:template]).template, template_contexts(prev.template), user)
     end)
@@ -216,6 +226,7 @@ defmodule Console.Deployments.Global do
       ManagedNamespace.changeset(ns, attrs)
       |> Repo.update()
     end)
+    |> add_operation(:moved, fn %{ns: ns} -> allow_moved(get_namespace!(ns.id), user) end)
     |> add_operation(:contexts, fn %{ns: ns, fetch: prev} ->
       validate_contexts(Repo.preload(ns, [:service]).service, template_contexts(prev.service), user)
     end)
