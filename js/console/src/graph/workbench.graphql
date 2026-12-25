@@ -234,6 +234,7 @@ fragment WorkbenchToolConfigurationFields on WorkbenchToolConfiguration {
     headers {
       name
       value
+      secret
     }
     body
     inputSchema

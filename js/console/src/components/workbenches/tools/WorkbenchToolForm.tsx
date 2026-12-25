@@ -703,7 +703,13 @@ export const INITIAL_TOOL_CONFIG_BY_TYPE: {
           (method?.toUpperCase() as WorkbenchToolHttpMethod) ??
           WorkbenchToolHttpMethod.Get,
         body: body ?? undefined,
-        headers: headers?.filter(isNonNullable),
+        headers: headers
+          ?.filter(isNonNullable)
+          .map(({ name, value, secret }) => ({
+            name,
+            value,
+            secret: secret !== false,
+          })),
         inputSchema: normalizeJsonField(inputSchema),
       },
     }

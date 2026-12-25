@@ -4,6 +4,7 @@ import {
   AccordionItem,
   Button,
   Card,
+  Checkbox,
   CodeEditor,
   Flex,
   FormField,
@@ -343,15 +344,19 @@ function HttpFormFields({
 }: ToolFormFieldProps<WorkbenchToolType.Http>) {
   const headers = c.headers?.filter(isNonNullable) ?? []
 
-  function setHeader(index: number, field: 'name' | 'value', value: string) {
+  function setHeader(
+    index: number,
+    field: 'name' | 'value' | 'secret',
+    value: string | boolean
+  ) {
     const next = [...headers]
-    if (!next[index]) next[index] = { name: '', value: '' }
+    if (!next[index]) next[index] = { name: '', value: '', secret: true }
     next[index] = { ...next[index], [field]: value }
     set({ ...c, headers: next })
   }
 
   function addHeader() {
-    set({ ...c, headers: [...headers, { name: '', value: '' }] })
+    set({ ...c, headers: [...headers, { name: '', value: '', secret: true }] })
   }
 
   function removeHeader(index: number) {
@@ -410,10 +415,19 @@ function HttpFormFields({
               />
               <Input
                 placeholder="Value"
+                // secret values come back obfuscated, which the api treats as "keep the stored value"
+                type={h.secret === false ? 'text' : 'password'}
                 value={h.value ?? ''}
                 onChange={(e) => setHeader(i, 'value', e.target.value)}
                 css={{ flex: 1 }}
               />
+              <Checkbox
+                small
+                checked={h.secret !== false}
+                onChange={(e) => setHeader(i, 'secret', e.target.checked)}
+              >
+                Secret
+              </Checkbox>
               <Button
                 tertiary
                 destructive

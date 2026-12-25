@@ -545,6 +545,51 @@ defmodule Console.GraphQl.Deployments.WorkbenchMutationsTest do
       assert updated["id"] == tool.id
       assert updated["name"] == tool.name
     end
+
+    test "secret http headers are obfuscated, and keep their value when sent back obfuscated" do
+      tool = insert(:workbench_tool)
+      update = fn headers ->
+        run_query("""
+          mutation WorkbenchToolUpdate($id: ID!, $attributes: WorkbenchToolAttributes!) {
+            updateWorkbenchTool(id: $id, attributes: $attributes) {
+              configuration { http { headers { name value secret } } }
+            }
+          }
+        """, %{"id" => tool.id, "attributes" => %{
+          "name" => tool.name,
+          "tool" => "HTTP",
+          "projectId" => tool.project_id,
+          "configuration" => %{"http" => %{
+            "url" => "https://updated.com",
+            "method" => "GET",
+            "headers" => headers,
+            "inputSchema" => JSON.encode!(%{"type" => "object", "properties" => %{}, "required" => []})
+          }}
+        }}, %{current_user: admin_user()})
+      end
+      stored = fn -> Console.Repo.get(Console.Schema.WorkbenchTool, tool.id).configuration.http.headers end
+
+      {:ok, %{data: %{"updateWorkbenchTool" => updated}}} = update.([
+        %{"name" => "Authorization", "value" => "Bearer key"},
+        %{"name" => "Accept", "value" => "application/json", "secret" => false}
+      ])
+
+      assert updated["configuration"]["http"]["headers"] == [
+        %{"name" => "Authorization", "value" => "*****", "secret" => true},
+        %{"name" => "Accept", "value" => "application/json", "secret" => false}
+      ]
+
+      # what the ui sends back after reading the tool
+      {:ok, %{data: %{"updateWorkbenchTool" => _}}} = update.(updated["configuration"]["http"]["headers"])
+      assert [%{name: "Authorization", value: "Bearer key", secret: true}, %{value: "application/json"}] = stored.()
+
+      {:ok, %{data: %{"updateWorkbenchTool" => _}}} = update.([%{"name" => "Authorization", "value" => "Bearer new"}])
+      assert [%{value: "Bearer new"}] = stored.()
+
+      # an obfuscated value with nothing stored to keep is refused, never saved as the value
+      {:ok, %{errors: [_ | _]}} = update.([%{"name" => "X-Api-Key", "value" => "*****"}])
+      assert [%{name: "Authorization", value: "Bearer new"}] = stored.()
+    end
   end
 
   describe "deleteWorkbenchTool" do

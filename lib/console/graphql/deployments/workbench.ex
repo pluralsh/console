@@ -537,8 +537,9 @@ defmodule Console.GraphQl.Deployments.Workbench do
   end
 
   input_object :workbench_tool_http_header_attributes do
-    field :name,  :string
-    field :value, :string
+    field :name,   :string
+    field :value,  :string, description: "the header's value, a secret header sent back with its obfuscated value (or none) keeps the one it had"
+    field :secret, :boolean, description: "whether the value is hidden over graphql, defaults to true"
   end
 
   input_object :workbench_message_attributes do
@@ -1791,8 +1792,18 @@ defmodule Console.GraphQl.Deployments.Workbench do
   end
 
   object :workbench_tool_http_header do
-    field :name,  :string
-    field :value, :string
+    field :name,   :string
+    field :value,  :string,
+      description: "the header's value, obfuscated for a secret header, whose value is never returned over graphql",
+      resolve: fn header, _, _ ->
+        case Console.Schema.WorkbenchTool.secret_header?(header) do
+          true -> {:ok, Console.Schema.WorkbenchTool.obfuscated_header_value()}
+          false -> {:ok, header.value}
+        end
+      end
+    field :secret, :boolean,
+      description: "whether the value is hidden over graphql",
+      resolve: fn header, _, _ -> {:ok, Console.Schema.WorkbenchTool.secret_header?(header)} end
   end
 
   object :workbench_job_progress do

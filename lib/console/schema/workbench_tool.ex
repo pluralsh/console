@@ -6,6 +6,8 @@ defmodule Console.Schema.WorkbenchTool do
   alias Console.Schema.EncryptedString
   import Console.Deployments.Git.Utils, only: [validate_private_key: 2]
 
+  @obfuscated_header_value "*****"
+
   defenum Tool,
     http: 0,
     elastic: 1,
@@ -269,9 +271,11 @@ defmodule Console.Schema.WorkbenchTool do
         field :method,       HttpMethod
         field :function,     :boolean, default: false
 
+        # a secret header's value is never returned over graphql, see `secret_header?/1`
         embeds_many :headers, Header, on_replace: :delete do
-          field :name,  :string
-          field :value, :string
+          field :name,   :string
+          field :value,  :string
+          field :secret, :boolean, default: true
         end
 
         field :body,         :string
@@ -479,7 +483,7 @@ defmodule Console.Schema.WorkbenchTool do
 
   defp http_configuration_changeset(model, attrs) do
     model
-    |> cast(attrs, ~w(url method body input_schema function)a)
+    |> cast(restore_secret_headers(attrs, model), ~w(url method body input_schema function)a)
     |> cast_embed(:headers, with: &header_changeset/2)
     |> validate_input_schema()
     |> validate_required([:url, :method, :input_schema])
@@ -747,9 +751,37 @@ defmodule Console.Schema.WorkbenchTool do
 
   defp header_changeset(model, attrs) do
     model
-    |> cast(attrs, ~w(name value)a)
+    |> cast(attrs, ~w(name value secret)a)
     |> validate_required([:name, :value])
+    |> validate_exclusion(:value, [@obfuscated_header_value], message: "is hidden, enter the header's value again")
   end
+
+  @doc "The value graphql returns in place of a secret header's, see `secret_header?/1`"
+  def obfuscated_header_value, do: @obfuscated_header_value
+
+  @doc "Whether an http header's value is hidden over graphql, which it is unless it's explicitly not secret"
+  def secret_header?(%{secret: false}), do: false
+  def secret_header?(_), do: true
+
+  # secret headers come back from graphql obfuscated, so an edit that sends that (or no value) back for a secret header
+  # of the same name keeps its stored value
+  defp restore_secret_headers(%{} = attrs, %{headers: [_ | _] = existing}) do
+    secrets = for %{name: name, value: value} = header <- existing, secret_header?(header), into: %{}, do: {name, value}
+    Map.new(attrs, fn
+      {k, [_ | _] = headers} when k in [:headers, "headers"] -> {k, Enum.map(headers, &restore_header(&1, secrets))}
+      kv -> kv
+    end)
+  end
+  defp restore_secret_headers(attrs, _), do: attrs
+
+  defp restore_header(%{} = header, secrets) do
+    {name_key, value_key} = if Map.has_key?(header, "name"), do: {"name", "value"}, else: {:name, :value}
+    case {Map.get(header, value_key), Map.fetch(secrets, Map.get(header, name_key))} do
+      {value, {:ok, previous}} when value in [nil, @obfuscated_header_value] -> Map.put(header, value_key, previous)
+      _ -> header
+    end
+  end
+  defp restore_header(header, _), do: header
 
   defp oauth_token_changeset(model, attrs) do
     model
