@@ -34,19 +34,20 @@ defmodule Console.Deployments.Policies do
     WorkbenchDevbox
   }
 
+  @binding_fields ~w(read_bindings write_bindings create_bindings git_bindings assume_bindings notification_bindings request_bindings approve_bindings)a
+
   def can?(%User{bootstrap: %BootstrapToken{}} = user, res, action), do: BootstrapPolicies.can?(user, res, action)
   def can?(user, res, :token), do: can?(user, res, :write)
 
   def can?(%User{scopes: [_ | _] = scopes, api: api} = user, res, action) do
-    res = resource(res)
-    case Console.Users.AccessTokens.scopes_match?(scopes, api, Map.get(res, :id)) do
+    case Console.Users.AccessTokens.scopes_match?(scopes, api, Map.get(resource(res), :id)) do
       true -> can?(%{user | scopes: nil}, res, action)
       false -> {:error, "token scopes not satisfied"}
     end
   end
 
   def can?(%Cluster{scopes: [_ | _]} = cluster, %Ecto.Changeset{} = cs, action),
-    do: can?(cluster, apply_changes(cs), action)
+    do: changeset_check(cluster, cs, action)
 
   # a scoped workload reaches steps and logs through the run it is bound to
   def can?(%Cluster{scopes: [_ | _]} = cluster, %RunStep{} = step, action) do
@@ -87,13 +88,14 @@ defmodule Console.Deployments.Policies do
   end
 
   def can?(user, %Ecto.Changeset{} = cs, action),
-    do: can?(user, apply_changes(cs), action)
+    do: changeset_check(user, cs, action)
 
-  # a record being created can't grant its creator access to create it: its own bindings are cleared whatever ones
-  # it sets, so the check falls through to its parent
-  def can?(user, %{__meta__: %Ecto.Schema.Metadata{state: :built}, read_bindings: r, write_bindings: w} = resource, :create)
+  # a record that hasn't been saved can't grant its creator anything: its own bindings are cleared whatever ones it
+  # sets, so the check falls through to its parent.  This holds for every action, since creates check :write as often
+  # as :create
+  def can?(user, %{__meta__: %Ecto.Schema.Metadata{state: :built}, read_bindings: r, write_bindings: w} = resource, action)
       when r != [] or w != [] or (is_map_key(resource, :create_bindings) and resource.create_bindings != []),
-      do: can?(user, clear_bindings(resource), :create)
+      do: can?(user, clear_bindings(resource), action)
   def can?(user, %{read_bindings: r, write_bindings: w} = resource, :create) when r != [] and w != [],
       do: can?(user, Map.merge(resource, %{read_bindings: [], write_bindings: []}), :create)
 
@@ -284,6 +286,22 @@ defmodule Console.Deployments.Policies do
 
   def can?(_, _, _), do: {:error, :forbidden}
 
+  # A change to a saved record needs access to it both as it is and as it would be: as it is, so it can't be taken over
+  # from wherever it lives (an upsert moving someone else's record into your project), and as it would be, so it can't
+  # be moved somewhere you can't write.  rbac answers :pass, :continue or an error, so only an error stops the chain
+  defp changeset_check(actor, %Ecto.Changeset{data: %{__meta__: %Ecto.Schema.Metadata{state: :loaded}} = data} = cs, action) do
+    case can?(actor, data, action) do
+      {:error, _} = err -> err
+      _ -> can?(actor, resource(cs), action)
+    end
+  end
+  defp changeset_check(actor, cs, action), do: can?(actor, resource(cs), action)
+
+  # a change to a saved record is checked against the bindings it already has, never ones the change would give it,
+  # or anyone could grant themselves access to an existing record by sending their own binding along (as upserts do).
+  # Its other changes (a new project, say) are what's checked, so moving it is held to where it goes
+  defp resource(%Ecto.Changeset{data: %{__meta__: %Ecto.Schema.Metadata{state: :loaded}} = data} = cs),
+    do: Map.merge(apply_changes(cs), Map.take(data, @binding_fields))
   defp resource(%Ecto.Changeset{} = cs), do: apply_changes(cs)
   defp resource(res), do: res
 
@@ -306,6 +324,19 @@ defmodule Console.Deployments.Policies do
   defp ordinary_thread_action(user, thread, action) when action in [:create, :prompt], do: can?(user, thread, :read)
   defp ordinary_thread_action(%User{id: uid}, %{user_id: uid}, :delete), do: :pass
   defp ordinary_thread_action(user, thread, :delete), do: can?(user, thread, :write)
+
+  @doc """
+  The actor as it should be checked against another resource a request references (a bound context, a source service,
+  a linked workbench): a scoped token's api becomes that resource's own scopes, as `Console.GraphQl.Middleware.Scope`
+  would set them for a direct request, so a grant on the referenced resource (restricted to its id, say) is what
+  matches, rather than one on the resource the request is for.
+  """
+  @spec scoped_to(User.t | Cluster.t, atom | binary, :read | :write) :: User.t | Cluster.t
+  def scoped_to(%User{scopes: [_ | _]} = user, resource, action), do: %{user | api: reference_scopes(resource, action)}
+  def scoped_to(actor, _, _), do: actor
+
+  defp reference_scopes(resource, :write), do: ["#{resource}.write"]
+  defp reference_scopes(resource, :read), do: ["#{resource}.read", "#{resource}.write"]
 
   defp clear_bindings(resource) do
     Map.take(%{read_bindings: [], write_bindings: [], create_bindings: []}, Map.keys(resource))

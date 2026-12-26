@@ -169,6 +169,7 @@ defmodule Console.Deployments.Workbenches do
     |> Repo.preload([:tool_associations, :read_bindings, :write_bindings, :workbench_skills])
     |> allow(user, :write)
     |> when_ok(&Workbench.changeset(&1, override_bot_user(attrs, user)))
+    |> when_ok(&allow(&1, user, :write))
     |> when_ok(:update)
     |> notify(:update, user)
   end
@@ -417,6 +418,7 @@ defmodule Console.Deployments.Workbenches do
     |> Repo.preload([:read_bindings, :write_bindings])
     |> allow(user, :write)
     |> when_ok(&WorkbenchTool.changeset(&1, attrs))
+    |> when_ok(&allow(&1, user, :write))
     |> when_ok(&validate_cloud_connection(&1, &1.data.cloud_connection_id, user))
     |> when_ok(:update)
     |> notify(:update, user)
@@ -426,7 +428,7 @@ defmodule Console.Deployments.Workbenches do
   defp validate_cloud_connection(%Ecto.Changeset{} = cs, prev, user) do
     case Ecto.Changeset.get_field(cs, :cloud_connection_id) do
       id when is_binary(id) and id != prev ->
-        case allow(Settings.get_cloud_connection!(id), user, :read) do
+        case allow(Settings.get_cloud_connection!(id), scoped_to(user, :settings, :read), :read) do
           {:ok, _} -> {:ok, cs}
           _ -> {:error, "you cannot bind a cloud connection you don't have access to"}
         end

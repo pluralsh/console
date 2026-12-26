@@ -169,7 +169,7 @@ defmodule Console.Deployments.Stacks do
   defp validate_cluster(%Ecto.Changeset{} = cs, prev, user) do
     case Ecto.Changeset.get_field(cs, :cluster_id) do
       id when is_binary(id) and id != prev ->
-        case allow(Clusters.get_cluster!(id), user, :write) do
+        case allow(Clusters.get_cluster!(id), scoped_to(user, :cluster, :write), :write) do
           {:ok, _} -> {:ok, cs}
           _ -> {:error, "you need write access to a cluster to run a stack on it"}
         end

@@ -521,7 +521,7 @@ defmodule Console.Deployments.Services do
     bindings
     |> Enum.reject(& &1.context_id in prev)
     |> Enum.reduce_while({:ok, service}, fn %{context: ctx}, acc ->
-      case allow(ctx, user, :read) do
+      case allow(ctx, scoped_to(user, "service.context", :read), :read) do
         {:ok, _} -> {:cont, acc}
         _ -> {:halt, {:error, "you cannot bind service context #{ctx.name} without access to it"}}
       end

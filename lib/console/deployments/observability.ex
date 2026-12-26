@@ -213,7 +213,7 @@ defmodule Console.Deployments.Observability do
   defp validate_workbench(%Ecto.Changeset{} = cs, prev, user) do
     case Ecto.Changeset.get_field(cs, :workbench_id) do
       id when is_binary(id) and id != prev ->
-        case allow(Console.Deployments.Workbenches.get_workbench!(id), user, :read) do
+        case allow(Console.Deployments.Workbenches.get_workbench!(id), scoped_to(user, :workbench, :read), :read) do
           {:ok, _} -> {:ok, cs}
           _ -> {:error, "you cannot link a monitor to a workbench you don't have access to"}
         end

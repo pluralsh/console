@@ -141,7 +141,8 @@ defmodule Console.Deployments.Flows do
     end)
     |> add_operation(:update, fn %{prev: flow} ->
       Flow.changeset(flow, attrs)
-      |> Repo.update()
+      |> allow(user, :write)
+      |> when_ok(:update)
     end)
     |> add_operation(:authz, fn %{update: flow, prev: prev} ->
       post_validate(flow, user, Enum.map(prev.flow_workbenches, & &1.workbench_id))
@@ -163,7 +164,7 @@ defmodule Console.Deployments.Flows do
       %Flow{flow_workbenches: [_ | _] = links} ->
         Enum.reject(links, & &1.workbench_id in prev)
         |> Enum.reduce_while({:ok, flow}, fn %FlowWorkbench{workbench: workbench}, acc ->
-          case allow(workbench, user, :read) do
+          case allow(workbench, scoped_to(user, :workbench, :read), :read) do
             {:ok, _} -> {:cont, acc}
             _ -> {:halt, {:error, "you cannot link workbench #{workbench.name} to this flow without access to it"}}
           end
@@ -279,6 +280,7 @@ defmodule Console.Deployments.Flows do
       Repo.preload(server, [:read_bindings, :write_bindings])
       |> McpServer.changeset(attrs)
     end)
+    |> when_ok(&allow(&1, user, :write))
     |> when_ok(:update)
     |> notify(:update, user)
   end

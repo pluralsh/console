@@ -74,6 +74,18 @@ defmodule Console.Deployments.IntegrationsTest do
   end
 
   describe "#create_issue_webhook/2" do
+    test "a new webhook's own write bindings don't let its creator create it" do
+      user = insert(:user)
+
+      {:error, _} = Integrations.create_issue_webhook(%{
+        name: "webhook",
+        provider: :linear,
+        url: "https://example.com",
+        secret: "secret",
+        write_bindings: [%{user_id: user.id}]
+      }, user)
+    end
+
     test "admin can create an issue webhook" do
       admin = admin_user()
 

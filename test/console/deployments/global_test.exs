@@ -4,6 +4,23 @@ defmodule Console.Deployments.GlobalTest do
   alias Console.Deployments.{Global, Services}
 
   describe "#create/3" do
+    test "a token scoped to the global service and its new source can change the source" do
+      user = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+      own = insert(:service, write_bindings: [%{user_id: user.id}])
+      other = insert(:service, write_bindings: [%{user_id: user.id}])
+      {:ok, global} = Global.create(%{name: "own", project_id: project.id}, own.id, user)
+      scoped = fn scopes -> %{user | scopes: scopes, api: ["global.write"]} end
+
+      # the source is checked against the token's service scopes, not its global ones
+      {:error, _} = Global.update(%{service_id: other.id}, global.id, scoped.([build(:scope, api: "global.write", identifier: global.id)]))
+      {:ok, updated} = Global.update(%{service_id: other.id}, global.id, scoped.([
+        build(:scope, api: "global.write", identifier: global.id),
+        build(:scope, api: "service.write", identifier: other.id)
+      ]))
+      assert updated.service_id == other.id
+    end
+
     test "you need write access to the service you make global" do
       user = insert(:user)
       project = insert(:project, write_bindings: [%{user_id: user.id}])

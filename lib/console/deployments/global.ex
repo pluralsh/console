@@ -47,7 +47,7 @@ defmodule Console.Deployments.Global do
     (names -- prev)
     |> fetch_contexts()
     |> Enum.reduce_while({:ok, tpl}, fn ctx, acc ->
-      case allow(ctx, user, :read) do
+      case allow(ctx, scoped_to(user, "service.context", :read), :read) do
         {:ok, _} -> {:cont, acc}
         _ -> {:halt, {:error, "you cannot use service context #{ctx.name} without access to it"}}
       end
@@ -122,7 +122,7 @@ defmodule Console.Deployments.Global do
   # a global service copies its source service, configuration and secrets included, to every cluster it targets, so
   # cloning one needs the write access reading those takes
   defp validate_source(%GlobalService{service_id: id} = global, prev, user) when is_binary(id) and id != prev do
-    case allow(Services.get_service!(id), user, :write) do
+    case allow(Services.get_service!(id), scoped_to(user, :service, :write), :write) do
       {:ok, _} -> {:ok, global}
       _ -> {:error, "you need write access to a service to make it global"}
     end

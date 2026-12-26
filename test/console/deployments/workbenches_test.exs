@@ -70,6 +70,20 @@ defmodule Console.Deployments.WorkbenchesTest do
   end
 
   describe "create_workbench/2" do
+    test "a new workbench's own write bindings don't let its creator create it" do
+      user = insert(:user)
+      project = insert(:project)
+
+      {:error, _} = Workbenches.create_workbench(%{name: "wb", project_id: project.id, write_bindings: [%{user_id: user.id}]}, user)
+      {:error, _} = Workbenches.create_tool(%{
+        name: "tool",
+        tool: :http,
+        project_id: project.id,
+        write_bindings: [%{user_id: user.id}],
+        configuration: %{http: %{url: "https://example.com", method: :get, input_schema: %{"type" => "object", "properties" => %{}, "required" => []}}}
+      }, user)
+    end
+
     test "project writers can create a workbench" do
       user = insert(:user)
       project = insert(:project, write_bindings: [%{user_id: user.id}])

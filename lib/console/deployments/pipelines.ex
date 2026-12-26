@@ -94,6 +94,7 @@ defmodule Console.Deployments.Pipelines do
       pipeline
       |> allow(user, (if pipe, do: :write, else: :create))
       |> when_ok(&Pipeline.changeset(&1, attrs))
+      |> when_ok(&allow(&1, user, (if pipe, do: :write, else: :create)))
       |> when_ok(&Repo.insert_or_update/1)
     end)
     |> add_operation(:edges, fn %{base: base} ->
