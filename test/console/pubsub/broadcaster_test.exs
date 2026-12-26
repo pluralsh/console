@@ -8,7 +8,11 @@ defmodule Console.PubSub.BroadcasterTest do
       name = :"queue_#{System.unique_integer([:positive])}"
       start_supervised!({Queue, name: name, max: 3})
 
-      for i <- 1..5, do: Queue.push(name, i)
+      # stats/1 is a call, so each push is in the queue (not waiting in its mailbox) before the next
+      for i <- 1..5 do
+        Queue.push(name, i)
+        Queue.stats(name)
+      end
 
       assert Queue.stats(name) == %{length: 3, dropped: 2}
       assert [{name, max_demand: 10}] |> GenStage.stream() |> Enum.take(3) == [3, 4, 5]
