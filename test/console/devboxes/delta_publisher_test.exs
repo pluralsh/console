@@ -42,8 +42,9 @@ defmodule Console.Devboxes.DeltaPublisherTest do
         n -> send(me, {:published, n})
       end, fn _ -> :ok end)
 
-      assert_receive {:published, 1}
-      assert_receive {:published, 2}
+      # the rescue logs a formatted stacktrace before moving on, which can take a while on a loaded ci runner
+      assert_receive {:published, 1}, 5_000
+      assert_receive {:published, 2}, 5_000
     end
 
     test "sessions whose deltas were dropped resync once, after what was queued before" do
