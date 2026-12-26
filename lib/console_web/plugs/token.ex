@@ -31,13 +31,16 @@ defmodule ConsoleWeb.Plugs.Token do
     end
   end
 
+  # the token lookup is cached for longer than a user's roles may go stale, so the user itself is as fresh as a jwt
+  # login's (`Console.Guardian.fetch_user/1`), with only the token and its scopes taken from the lookup
   def fetch_resource(:user, token, {conn, opts}) do
     key = Guardian.Plug.Pipeline.fetch_key(conn, opts)
-    with %User{token: token} = user <- Users.get_by_token(token) do
+    with %User{token: token, scopes: scopes} = user <- Users.get_by_token(token),
+         %User{} = fresh <- Console.Guardian.fetch_user(user.id) do
       broadcast(user, token)
       conn
       |> Guardian.Plug.put_current_token(token.token, key: key)
-      |> Guardian.Plug.put_current_resource(Console.Services.Rbac.cached_preload(user))
+      |> Guardian.Plug.put_current_resource(%{fresh | token: token, scopes: scopes})
       |> Guardian.Plug.put_current_claims(%{"sub" => "user:#{user.id}"}, key: key)
     end
   end
