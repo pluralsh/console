@@ -2,7 +2,7 @@ defmodule Console.Deployments.Policies do
   use Console.Policies.Base
   import Console.Deployments.Policies.Rbac, only: [rbac: 3]
   alias Console.Repo
-  alias Console.Deployments.{Services, Clusters, Global, BootstrapPolicies, Workbenches}
+  alias Console.Deployments.{Services, Clusters, Global, BootstrapPolicies, Workbenches, Settings}
   alias Console.Schema.{
     User,
     Cluster,
@@ -290,12 +290,31 @@ defmodule Console.Deployments.Policies do
   # from wherever it lives (an upsert moving someone else's record into your project), and as it would be, so it can't
   # be moved somewhere you can't write.  rbac answers :pass, :continue or an error, so only an error stops the chain
   defp changeset_check(actor, %Ecto.Changeset{data: %{__meta__: %Ecto.Schema.Metadata{state: :loaded}} = data} = cs, action) do
-    case can?(actor, data, action) do
-      {:error, _} = err -> err
-      _ -> can?(actor, resource(cs), action)
-    end
+    [
+      fn -> can?(actor, data, action) end,
+      fn -> moved_to(actor, cs) end,
+      fn -> can?(actor, resource(cs), action) end
+    ]
+    |> Enum.reduce_while(:pass, fn check, _ ->
+      case check.() do
+        {:error, _} = err -> {:halt, err}
+        res -> {:cont, res}
+      end
+    end)
   end
   defp changeset_check(actor, cs, action), do: can?(actor, resource(cs), action)
+
+  # the record's own bindings (which a change is checked against) would let its writers move it anywhere, so moving it
+  # to another project needs write on that project itself, and clearing its project write on the settings it then
+  # falls back to
+  defp moved_to(%User{} = user, %Ecto.Changeset{data: %{project_id: _}} = cs) do
+    case Ecto.Changeset.fetch_change(cs, :project_id) do
+      {:ok, id} when is_binary(id) -> can?(user, Settings.get_project!(id), :write)
+      {:ok, nil} -> can?(user, Settings.fetch(), :write)
+      :error -> :pass
+    end
+  end
+  defp moved_to(_, _), do: :pass
 
   # a change to a saved record is checked against the bindings it already has, never ones the change would give it,
   # or anyone could grant themselves access to an existing record by sending their own binding along (as upserts do).

@@ -21,6 +21,21 @@ defmodule Console.Deployments.Policies.ProjectMovesTest do
       {:ok, _} = Workbenches.update_workbench(%{description: "still here"}, workbench.id, user)
     end
 
+    test "even for a writer bound to the record itself", %{user: user, theirs: theirs} do
+      workbench = insert(:workbench, project: insert(:project), write_bindings: [%{user_id: user.id}])
+
+      {:error, _} = Workbenches.update_workbench(%{project_id: theirs.id, write_bindings: []}, workbench.id, user)
+      {:error, _} = Workbenches.update_workbench(%{project_id: theirs.id}, workbench.id, user)
+      {:ok, _} = Workbenches.update_workbench(%{description: "still mine to edit"}, workbench.id, user)
+    end
+
+    test "admins can move records anywhere", %{mine: mine, theirs: theirs} do
+      workbench = insert(:workbench, project: mine)
+
+      {:ok, moved} = Workbenches.update_workbench(%{project_id: theirs.id}, workbench.id, admin_user())
+      assert moved.project_id == theirs.id
+    end
+
     test "workbench tools", %{user: user, mine: mine, theirs: theirs} do
       tool = insert(:workbench_tool, project: mine)
 
