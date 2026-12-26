@@ -64,7 +64,7 @@ const nameOf = (i: Pick<DevboxInstanceTinyFragment, 'id' | 'name'>) =>
 
 // The instance's breadcrumb: its name and liveness, opening a searchable
 // switcher of the workbench's instances: favorites, then by status (running,
-// then suspended), each group foldable
+// starting, suspended, ended), each group foldable
 export function DevboxInstanceCrumb({
   workbenchId,
   instanceId,

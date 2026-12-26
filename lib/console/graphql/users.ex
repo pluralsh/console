@@ -557,13 +557,6 @@ defmodule Console.GraphQl.Users do
       resolve &User.list_notifications/2
     end
 
-    field :temporary_token, :string do
-      middleware Authenticated
-      middleware AdminRequired
-
-      resolve &User.temporary_token/2
-    end
-
     connection field :access_tokens, node_type: :access_token do
       middleware Authenticated
       resolve &User.list_tokens/2

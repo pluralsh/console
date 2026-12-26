@@ -825,15 +825,19 @@ defmodule Console.Services.UsersTest do
         errors_on(changeset)
     end
 
-    test "a service account with allowed scopes can create an unscoped access token" do
+    test "a service account with allowed scopes cannot create an unscoped access token" do
       service_account =
         insert(:user,
           service_account: true,
           allowed_scopes: ["service.read"]
         )
 
-      assert {:ok, token} = Users.create_access_token(service_account)
-      assert token.scopes == []
+      for args <- [%{}, %{scopes: []}, %{scopes: [%{identifier: "*"}]}, %{scopes: [%{api: "service.read"}, %{ids: ["*"]}]}] do
+        assert {:error, changeset} = Users.create_access_token(args, service_account)
+        assert %{scopes: ["must be a subset of the service account's allowed scopes"]} = errors_on(changeset)
+      end
+
+      assert {:ok, %{scopes: [_]}} = Users.create_access_token(%{scopes: [%{api: "service.read", identifier: "*"}]}, service_account)
     end
 
     test "an empty allowed scope list does not restrict access token scopes" do

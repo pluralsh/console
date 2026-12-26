@@ -323,6 +323,26 @@ defmodule ConsoleWeb.Router do
           get "/workbenches/:id/jobs",    WorkbenchJobController, :index
           post "/workbenches/:id/jobs",  WorkbenchJobController, :create
 
+          get "/devboxes",                                DevboxController, :index
+          get "/devboxes/instances/:id",                  DevboxInstanceController, :show
+          post "/devboxes/instances/:id/suspend",         DevboxInstanceController, :suspend
+          post "/devboxes/instances/:id/resume",          DevboxInstanceController, :resume
+          post "/devboxes/instances/:id/cancel",          DevboxInstanceController, :cancel
+          post "/devboxes/instances/:id/keepawake",       DevboxInstanceController, :keep_awake
+          delete "/devboxes/instances/:id/keepawake",     DevboxInstanceController, :cancel_keep_awake
+          get "/devboxes/instances/:id/threads",          DevboxThreadController, :index
+          post "/devboxes/instances/:id/threads",         DevboxThreadController, :create
+          post "/devboxes/instances/:id/snapshots",       DevboxSnapshotController, :create
+          get "/devboxes/threads/:id",                    DevboxThreadController, :show
+          post "/devboxes/threads/:id/prompts",           DevboxThreadController, :prompt
+          get "/devboxes/snapshots/:id",                  DevboxSnapshotController, :show
+          delete "/devboxes/snapshots/:id",               DevboxSnapshotController, :delete
+          post "/devboxes/snapshots/:id/restore",         DevboxSnapshotController, :restore
+          get "/devboxes/:id",                            DevboxController, :show
+          get "/workbenches/:id/devboxes/instances",      DevboxInstanceController, :index
+          post "/workbenches/:id/devboxes/instances",     DevboxInstanceController, :create
+          get "/workbenches/:id/devboxes/snapshots",      DevboxSnapshotController, :index
+
           get "/sentinels",                   SentinelController, :index
           get "/sentinels/name",              SentinelController, :show_by_name
           get "/sentinels/:id",               SentinelController, :show

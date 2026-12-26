@@ -353,6 +353,31 @@ defmodule Console.Deployments.ObservabilityTest do
     end
   end
 
+  describe "monitor workbenches" do
+    test "a monitor can't be linked to a workbench its creator can't read" do
+      user = insert(:user)
+      service = insert(:service, read_bindings: [%{user_id: user.id}])
+      hidden = insert(:workbench)
+      readable = insert(:workbench, read_bindings: [%{user_id: user.id}])
+      attrs = fn wb -> %{
+        name: "cpu-high",
+        service_id: service.id,
+        workbench_id: wb.id,
+        alert_template: "template",
+        severity: :low,
+        type: :log,
+        query: %{log: %{query: "error", bucket_size: "5m"}},
+        threshold: %{aggregate: :max, value: 1},
+        evaluation_cron: "*/5 * * * *"
+      } end
+
+      {:error, _} = Observability.create_monitor(attrs.(hidden), user)
+      {:ok, monitor} = Observability.create_monitor(attrs.(readable), user)
+      {:error, _} = Observability.update_monitor(%{workbench_id: hidden.id}, monitor.id, user)
+      {:ok, _} = Observability.update_monitor(%{description: "still mine"}, monitor.id, user)
+    end
+  end
+
   describe "#update_monitor/3" do
     test "admin can update a monitor" do
       monitor = insert(:monitor)

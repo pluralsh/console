@@ -32,8 +32,6 @@ type RootQueryType {
 
   notifications(after: String, first: Int, before: String, last: Int, all: Boolean): NotificationConnection
 
-  temporaryToken: String
-
   accessTokens(after: String, first: Int, before: String, last: Int): AccessTokenConnection
 
   accessToken(id: ID, token: String): AccessToken
@@ -6544,7 +6542,12 @@ input WorkbenchToolAzureFunctionConnectionAttributes {
 
 input WorkbenchToolHttpHeaderAttributes {
   name: String
+
+  "the header's value, a secret header sent back with its obfuscated value (or none) keeps the one it had"
   value: String
+
+  "whether the value is hidden over graphql, defaults to true"
+  secret: Boolean
 }
 
 input WorkbenchMessageAttributes {
@@ -8599,7 +8602,12 @@ type WorkbenchToolAzureFunctionConnection {
 
 type WorkbenchToolHttpHeader {
   name: String
+
+  "the header's value, obfuscated for a secret header, whose value is never returned over graphql"
   value: String
+
+  "whether the value is hidden over graphql"
+  secret: Boolean
 }
 
 type WorkbenchJobProgress {
@@ -14634,7 +14642,7 @@ input PipelineGateAttributes {
   "the name of this gate"
   name: String!
 
-  "the type of gate this is"
+  "the type of gate this is (JOB gates are deprecated and refused)"
   type: GateType!
 
   "the handle of a cluster this gate will execute on"
@@ -14643,7 +14651,7 @@ input PipelineGateAttributes {
   "the id of the cluster this gate will execute on"
   clusterId: ID
 
-  "a specification for more complex gate types"
+  "deprecated, it only configured JOB gates"
   spec: GateSpecAttributes
 
   "the id of the sentinel this gate will execute"
@@ -14675,7 +14683,7 @@ input GateSpecAttributes {
   job: GateJobAttributes
 }
 
-"spec for a job gate"
+"spec for a job gate, deprecated along with JOB gates"
 input GateJobAttributes {
   namespace: String!
 

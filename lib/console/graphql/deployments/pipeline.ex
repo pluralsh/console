@@ -35,10 +35,10 @@ defmodule Console.GraphQl.Deployments.Pipeline do
   @desc "will configure a promotion gate for a pipeline"
   input_object :pipeline_gate_attributes do
     field :name,        non_null(:string), description: "the name of this gate"
-    field :type,        non_null(:gate_type), description: "the type of gate this is"
+    field :type,        non_null(:gate_type), description: "the type of gate this is (JOB gates are deprecated and refused)"
     field :cluster,     :string, description: "the handle of a cluster this gate will execute on"
     field :cluster_id,  :id, description: "the id of the cluster this gate will execute on"
-    field :spec,        :gate_spec_attributes, description: "a specification for more complex gate types"
+    field :spec,        :gate_spec_attributes, description: "deprecated, it only configured JOB gates"
     field :sentinel_id, :id, description: "the id of the sentinel this gate will execute"
   end
 
@@ -67,7 +67,7 @@ defmodule Console.GraphQl.Deployments.Pipeline do
     field :job, :gate_job_attributes
   end
 
-  @desc "spec for a job gate"
+  @desc "spec for a job gate, deprecated along with JOB gates"
   input_object :gate_job_attributes do
     field :namespace,       non_null(:string)
     field :raw,             :string, description: "if you'd rather define the job spec via straight k8s yaml"

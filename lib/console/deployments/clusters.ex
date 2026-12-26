@@ -659,7 +659,8 @@ defmodule Console.Deployments.Clusters do
       auth
       |> Console.Repo.preload([:node_pools, :service, :tags, :read_bindings, :write_bindings])
       |> Cluster.changeset(clean_cluster_attrs(attrs))
-      |> Repo.update()
+      |> allow(user, :write)
+      |> when_ok(:update)
     end)
     |> add_revision()
     |> validate_version()

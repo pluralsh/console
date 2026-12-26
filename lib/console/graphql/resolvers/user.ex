@@ -185,8 +185,6 @@ defmodule Console.GraphQl.Resolvers.User do
     |> with_jwt()
   end
 
-  def temporary_token(_, %{context: %{current_user: user}}),
-    do: Users.temporary_token(user)
 
   def update_user(%{id: id, attributes: attrs}, %{context: %{current_user: user}})
     when is_binary(id), do: Users.update_user(attrs, id, user)
@@ -241,9 +239,10 @@ defmodule Console.GraphQl.Resolvers.User do
 
   def update_service_account(%{attributes: attrs, id: id}, _), do: Users.update_service_account(attrs, id)
 
-  def create_access_token(%{id: id} = args, _) do
+  # through the policy layer like `serviceAccountAccessToken`, so a scoped caller's token must reach this service account
+  def create_access_token(%{id: id} = args, %{context: %{current_user: user}}) do
     case Users.get_user!(id) do
-      %User{service_account: true} = user -> Users.create_api_access_token(Map.take(args, [:scopes, :expiry]), user)
+      %User{service_account: true} -> Users.create_service_account_token(Map.take(args, [:scopes, :expiry]), false, id, user)
       _ -> {:error, "forbidden"}
     end
   end

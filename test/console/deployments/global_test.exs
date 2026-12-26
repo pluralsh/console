@@ -4,6 +4,37 @@ defmodule Console.Deployments.GlobalTest do
   alias Console.Deployments.{Global, Services}
 
   describe "#create/3" do
+    test "a token scoped to the global service and its new source can change the source" do
+      user = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+      own = insert(:service, write_bindings: [%{user_id: user.id}])
+      other = insert(:service, write_bindings: [%{user_id: user.id}])
+      {:ok, global} = Global.create(%{name: "own", project_id: project.id}, own.id, user)
+      scoped = fn scopes -> %{user | scopes: scopes, api: ["global.write"]} end
+
+      # the source is checked against the token's service scopes, not its global ones
+      {:error, _} = Global.update(%{service_id: other.id}, global.id, scoped.([build(:scope, api: "global.write", identifier: global.id)]))
+      {:ok, updated} = Global.update(%{service_id: other.id}, global.id, scoped.([
+        build(:scope, api: "global.write", identifier: global.id),
+        build(:scope, api: "service.write", identifier: other.id)
+      ]))
+      assert updated.service_id == other.id
+    end
+
+    test "you need write access to the service you make global" do
+      user = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+      hidden = insert(:service)
+      own = insert(:service, write_bindings: [%{user_id: user.id}])
+
+      {:error, _} = Global.create(%{name: "hidden", project_id: project.id}, hidden.id, user)
+      refute Console.Repo.get_by(Console.Schema.GlobalService, service_id: hidden.id)
+
+      {:ok, global} = Global.create(%{name: "own", project_id: project.id}, own.id, user)
+      {:error, _} = Global.update(%{service_id: hidden.id}, global.id, user)
+      {:ok, _} = Global.update(%{name: "renamed"}, global.id, user)
+    end
+
     test "it can create a new global service record" do
       user = admin_user()
       svc = insert(:service)
@@ -42,7 +73,7 @@ defmodule Console.Deployments.GlobalTest do
 
     test "project writers can create project-scoped global services" do
       user = insert(:user)
-      svc = insert(:service)
+      svc = insert(:service, write_bindings: [%{user_id: user.id}])
       project = insert(:project, write_bindings: [%{user_id: user.id}])
 
       {:ok, global} = Global.create(%{
@@ -132,6 +163,134 @@ defmodule Console.Deployments.GlobalTest do
       {:ok, deleted} = Global.delete(global.id, admin_user())
 
       assert deleted.id == global.id
+    end
+  end
+
+  describe "service contexts in templates" do
+    setup do
+      user = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+      hidden = insert(:service_context, project: insert(:project))
+      readable = insert(:service_context, project: insert(:project, read_bindings: [%{user_id: user.id}]))
+      tpl = fn contexts -> %{name: "svc", namespace: "svc", repository_id: insert(:git_repository).id, git: %{ref: "main", folder: "k8s"}, contexts: contexts} end
+      {:ok, user: user, project: project, hidden: hidden, readable: readable, tpl: tpl}
+    end
+
+    test "a global service can only name contexts its writer can read, though names it has aren't rechecked",
+        %{user: user, project: project, hidden: hidden, readable: readable, tpl: tpl} do
+      attrs = %{name: "global", project_id: project.id}
+
+      {:error, _} = Global.create(Map.put(attrs, :template, tpl.([hidden.name])), user)
+      {:ok, global} = Global.create(Map.put(attrs, :template, tpl.([readable.name])), user)
+
+      {:error, _} = Global.update(%{template: tpl.([readable.name, hidden.name])}, global.id, user)
+      assert Console.Repo.preload(refetch(global), [:template]).template.contexts == [readable.name]
+
+      {:ok, _} = Global.update(%{template: tpl.([readable.name, hidden.name])}, global.id, admin_user())
+      {:ok, _} = Global.update(%{template: tpl.([hidden.name, readable.name])}, global.id, user)
+      {:ok, _} = Global.update(%{template: tpl.([hidden.name])}, global.id, user)
+    end
+
+    test "a managed namespace can only name contexts its writer can read, though names it has aren't rechecked",
+        %{user: user, project: project, hidden: hidden, readable: readable, tpl: tpl} do
+      attrs = %{name: "dev", project_id: project.id}
+
+      {:error, _} = Global.create_managed_namespace(Map.put(attrs, :service, tpl.([hidden.name])), user)
+      {:ok, ns} = Global.create_managed_namespace(Map.put(attrs, :service, tpl.([readable.name])), user)
+
+      {:error, _} = Global.update_managed_namespace(%{service: tpl.([readable.name, hidden.name])}, ns.id, user)
+      assert Console.Repo.preload(refetch(ns), [:service]).service.contexts == [readable.name]
+
+      {:ok, _} = Global.update_managed_namespace(%{service: tpl.([readable.name, hidden.name])}, ns.id, admin_user())
+      {:ok, _} = Global.update_managed_namespace(%{service: tpl.([hidden.name, readable.name])}, ns.id, user)
+    end
+
+    test "names rendered per cluster only bind contexts of the global service's project", %{project: project} do
+      insert(:user, bot_name: "console", roles: %{admin: true})
+      cluster = insert(:cluster, project: project, tags: [%{name: "sync", value: "ctx"}])
+      other = insert(:cluster, project: project, tags: [%{name: "sync", value: "ctx"}])
+      insert(:service_context, name: "#{cluster.handle}-ctx", project: insert(:project))
+      own = insert(:service_context, name: "#{other.handle}-ctx", project: project)
+      literal = insert(:service_context, name: "literal", project: insert(:project))
+
+      global = insert(:global_service,
+        project: project,
+        template: build(:service_template,
+          repository_id: insert(:git_repository).id,
+          name: "templated",
+          namespace: "templated",
+          git: %{ref: "main", folder: "k8s"},
+          contexts: ["{{ cluster.handle }}-ctx", literal.name]
+        ),
+        context: build(:template_context, raw: %{}),
+        tags: [%{name: "sync", value: "ctx"}]
+      )
+
+      :ok = Global.sync_clusters(global)
+
+      bound = fn cluster ->
+        Services.get_service_by_name(cluster.id, "templated")
+        |> Console.Repo.preload(:context_bindings)
+        |> Map.get(:context_bindings)
+        |> MapSet.new(& &1.context_id)
+      end
+
+      assert bound.(cluster) == MapSet.new([literal.id])
+      assert bound.(other) == MapSet.new([own.id, literal.id])
+    end
+
+    test "a global service without a project binds rendered names from any project" do
+      insert(:user, bot_name: "console", roles: %{admin: true})
+      cluster = insert(:cluster, tags: [%{name: "sync", value: "unscoped"}])
+      ctx = insert(:service_context, name: "#{cluster.handle}-ctx", project: insert(:project))
+
+      global = insert(:global_service,
+        template: build(:service_template,
+          repository_id: insert(:git_repository).id,
+          name: "unscoped",
+          namespace: "unscoped",
+          git: %{ref: "main", folder: "k8s"},
+          contexts: ["{{ cluster.handle }}-ctx"]
+        ),
+        context: build(:template_context, raw: %{}),
+        tags: [%{name: "sync", value: "unscoped"}]
+      )
+
+      :ok = Global.sync_clusters(global)
+
+      %{context_bindings: [binding]} =
+        Services.get_service_by_name(cluster.id, "unscoped")
+        |> Console.Repo.preload(:context_bindings)
+
+      assert binding.context_id == ctx.id
+    end
+  end
+
+  describe "moving between projects" do
+    test "a global service's project can only be changed or cleared with write where it ends up" do
+      user = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+      other = insert(:project, write_bindings: [%{user_id: user.id}])
+      global = insert(:global_service, project: project)
+
+      {:error, _} = Global.update(%{project_id: nil}, global.id, user)
+      {:error, _} = Global.update(%{project_id: insert(:project).id}, global.id, user)
+      assert refetch(global).project_id == project.id
+
+      {:ok, moved} = Global.update(%{project_id: other.id}, global.id, user)
+      assert moved.project_id == other.id
+    end
+
+    test "a managed namespace's project can only be changed or cleared with write where it ends up" do
+      user = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+      ns = insert(:managed_namespace, project: project)
+
+      {:error, _} = Global.update_managed_namespace(%{project_id: nil}, ns.id, user)
+      {:error, _} = Global.update_managed_namespace(%{project_id: insert(:project).id}, ns.id, user)
+      assert refetch(ns).project_id == project.id
+
+      {:ok, _} = Global.update_managed_namespace(%{name: "renamed"}, ns.id, user)
     end
   end
 

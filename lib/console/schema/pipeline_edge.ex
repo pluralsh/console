@@ -29,7 +29,7 @@ defmodule Console.Schema.PipelineEdge do
   def changeset(model, attrs \\ %{}) do
     model
     |> cast(attrs, ~w(pipeline_id from_id to_id promoted_at)a)
-    |> cast_assoc(:gates)
+    |> cast_assoc(:gates, with: &PipelineGate.edge_changeset/2)
     |> foreign_key_constraint(:pipeline_id)
     |> foreign_key_constraint(:from_id)
     |> foreign_key_constraint(:to_id)

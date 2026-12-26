@@ -70,7 +70,7 @@ defmodule Console.AI.Tools.Workbench.Http do
     )
   end
 
-  defp headers(%HttpConfiguration{headers: [_ | _] = headers}), do: Enum.map(headers, &{&1.name, &1.value})
+  defp headers(%HttpConfiguration{headers: [_ | _] = headers}), do: Enum.map(headers, &{&1.name, WorkbenchTool.header_value(&1)})
   defp headers(_), do: []
 
   defp body(%HttpConfiguration{body: body}, input) when is_binary(body), do: render_solid_raw(body, input)

@@ -893,6 +893,54 @@
         },
         "type": "object"
       },
+      "Console.OpenAPI.AI.Devbox.List": {
+        "description": "A paginated list of devboxes",
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/Devbox"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "Console.OpenAPI.AI.DevboxInstance.List": {
+        "description": "A paginated list of devbox instances",
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/DevboxInstance"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "Console.OpenAPI.AI.DevboxSnapshot.List": {
+        "description": "A paginated list of devbox snapshots",
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/DevboxSnapshot"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "Console.OpenAPI.AI.DevboxThread.List": {
+        "description": "A list of devbox threads",
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/DevboxThread"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "Console.OpenAPI.AI.Sentinel.List": {
         "description": "A paginated list of sentinels",
         "properties": {
@@ -1172,6 +1220,525 @@
         "required": [
           "context"
         ],
+        "type": "object"
+      },
+      "Devbox": {
+        "title": "Devbox",
+        "description": "A sandbox template that workbenches start instances of",
+        "properties": {
+          "allowed_repositories": {
+            "description": "Repositories instances of this devbox may check out",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "browser": {
+            "description": "Whether instances have a browser",
+            "type": "boolean"
+          },
+          "cluster_id": {
+            "description": "ID of the cluster the devbox runs on",
+            "type": "string"
+          },
+          "daemon_version": {
+            "description": "The devbox-daemon version new and updated instances run",
+            "type": "string"
+          },
+          "id": {
+            "description": "Unique identifier for the devbox",
+            "type": "string"
+          },
+          "image": {
+            "description": "The image instances boot from",
+            "type": "string"
+          },
+          "inserted_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "last_heartbeat_at": {
+            "description": "When the devbox runner last reported in",
+            "format": "date-time",
+            "type": "string"
+          },
+          "max_instances": {
+            "description": "The most live instances of this devbox",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Name of the devbox, unique within its cluster",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The number of the template revision new instances start from",
+            "type": "integer"
+          },
+          "status": {
+            "description": "Status of the devbox runner",
+            "enum": [
+              "pending",
+              "ready",
+              "degraded",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "template_revision": {
+            "description": "The template revision new instances start from",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DevboxInstance": {
+        "title": "DevboxInstance",
+        "description": "A running (or suspended, or ended) sandbox started from a devbox for a workbench",
+        "properties": {
+          "agent": {
+            "description": "The instance's default agent",
+            "enum": [
+              "claude",
+              "codex",
+              "opencode",
+              "gemini",
+              "pi",
+              "agy"
+            ],
+            "type": "string"
+          },
+          "awake_since": {
+            "description": "When the instance last woke up",
+            "format": "date-time",
+            "type": "string"
+          },
+          "completed_at": {
+            "description": "When the instance ended",
+            "format": "date-time",
+            "type": "string"
+          },
+          "daemon_version": {
+            "description": "The devbox-daemon version the instance runs",
+            "type": "string"
+          },
+          "devbox_id": {
+            "description": "ID of the devbox the instance was started from",
+            "type": "string"
+          },
+          "foreground_state": {
+            "description": "requires_action if any thread needs a person",
+            "enum": [
+              "idle",
+              "running",
+              "requires_action"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "description": "Unique identifier for the instance",
+            "type": "string"
+          },
+          "inserted_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "keep_awake_until": {
+            "description": "When a keep-awake request on the instance ends",
+            "format": "date-time",
+            "type": "string"
+          },
+          "last_activity_at": {
+            "description": "When the instance last did anything",
+            "format": "date-time",
+            "type": "string"
+          },
+          "max_running_threads": {
+            "description": "The most threads that run at once",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Name of the instance",
+            "type": "string"
+          },
+          "repositories": {
+            "description": "Repositories checked out in the instance",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "requested_model": {
+            "description": "The model requested for the instance's agent",
+            "type": "string"
+          },
+          "running_threads": {
+            "description": "Number of threads running a turn",
+            "type": "integer"
+          },
+          "short_summary": {
+            "description": "The summary in one short sentence",
+            "type": "string"
+          },
+          "snapshot_id": {
+            "description": "ID of the snapshot the instance was restored from, if any",
+            "type": "string"
+          },
+          "started_at": {
+            "description": "When the instance started",
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "description": "Lifecycle status of the instance",
+            "enum": [
+              "pending",
+              "provisioning",
+              "running",
+              "suspended",
+              "snapshotting",
+              "completed",
+              "failed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "status_reason": {
+            "description": "Why the instance is in its status",
+            "type": "string"
+          },
+          "summary": {
+            "description": "An AI-written account of what the instance has been doing",
+            "type": "string"
+          },
+          "suspended_at": {
+            "description": "When the instance was last suspended",
+            "format": "date-time",
+            "type": "string"
+          },
+          "template_revision": {
+            "description": "The template revision the instance runs",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "user_id": {
+            "description": "ID of the user who started the instance",
+            "type": "string"
+          },
+          "waiting_threads": {
+            "description": "Number of threads waiting on a person",
+            "type": "integer"
+          },
+          "workbench_id": {
+            "description": "ID of the workbench the instance belongs to",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DevboxInstanceInput": {
+        "title": "DevboxInstanceInput",
+        "description": "Input for starting a devbox instance on a workbench, or restoring one from a snapshot",
+        "properties": {
+          "agent": {
+            "description": "Defaults to the devbox's default agent",
+            "enum": [
+              "claude",
+              "codex",
+              "opencode",
+              "gemini",
+              "pi",
+              "agy"
+            ],
+            "type": "string"
+          },
+          "devbox_id": {
+            "description": "The attached devbox to start (defaults to the snapshot's devbox when restoring)",
+            "type": "string"
+          },
+          "max_running_threads": {
+            "description": "The most threads that run at once",
+            "type": "integer"
+          },
+          "model": {
+            "description": "Defaults to the agent's default model",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name of the instance",
+            "type": "string"
+          },
+          "repositories": {
+            "description": "Defaults to the workbench's coding repositories allowed on the devbox",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "DevboxKeepAwakeInput": {
+        "title": "DevboxKeepAwakeInput",
+        "description": "Keeps an instance awake until a time, clamped to the devbox's limits",
+        "properties": {
+          "until": {
+            "description": "When the instance may be suspended again",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "until"
+        ],
+        "type": "object"
+      },
+      "DevboxPromptInput": {
+        "title": "DevboxPromptInput",
+        "description": "A prompt for a devbox thread, queued if its agent is busy",
+        "properties": {
+          "prompt": {
+            "description": "The prompt text",
+            "type": "string"
+          },
+          "prompt_id": {
+            "description": "A client-chosen id for the prompt; sending the same id again is a no-op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "type": "object"
+      },
+      "DevboxSnapshot": {
+        "title": "DevboxSnapshot",
+        "description": "A saved copy of an instance, which new instances can be restored from",
+        "properties": {
+          "devbox_id": {
+            "description": "ID of the devbox the snapshot was taken from",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why the snapshot failed, if it did",
+            "type": "string"
+          },
+          "fidelity": {
+            "description": "Whether the snapshot keeps memory or only the filesystem",
+            "enum": [
+              "memory",
+              "filesystem"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "description": "Unique identifier for the snapshot",
+            "type": "string"
+          },
+          "inserted_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "instance_id": {
+            "description": "ID of the instance the snapshot was taken of",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name of the snapshot",
+            "type": "string"
+          },
+          "size_bytes": {
+            "description": "Size of the snapshot in bytes",
+            "type": "integer"
+          },
+          "status": {
+            "description": "Status of the snapshot",
+            "enum": [
+              "pending",
+              "ready",
+              "failed",
+              "deleting"
+            ],
+            "type": "string"
+          },
+          "template_revision": {
+            "description": "The template revision the snapshot was taken at",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "user_id": {
+            "description": "ID of the user who took the snapshot",
+            "type": "string"
+          },
+          "workbench_id": {
+            "description": "ID of the workbench the snapshot belongs to",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DevboxSnapshotInput": {
+        "title": "DevboxSnapshotInput",
+        "description": "Input for snapshotting a devbox instance",
+        "properties": {
+          "name": {
+            "description": "Name of the snapshot",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DevboxThread": {
+        "title": "DevboxThread",
+        "description": "An agent session in a devbox instance, or (as a subagent) one spawned by another",
+        "properties": {
+          "title": {
+            "description": "The thread's title",
+            "type": "string"
+          },
+          "agent": {
+            "description": "The thread's agent",
+            "enum": [
+              "claude",
+              "codex",
+              "opencode",
+              "gemini",
+              "pi",
+              "agy"
+            ],
+            "type": "string"
+          },
+          "cwd": {
+            "description": "The thread's working directory",
+            "type": "string"
+          },
+          "foreground_state": {
+            "description": "Whether the thread is idle, running, or needs a person",
+            "enum": [
+              "idle",
+              "running",
+              "requires_action"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "description": "Unique identifier for the thread",
+            "type": "string"
+          },
+          "inserted_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "instance_id": {
+            "description": "ID of the instance the thread runs in",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Whether this is a thread or a subagent",
+            "enum": [
+              "thread",
+              "subagent"
+            ],
+            "type": "string"
+          },
+          "last_activity_at": {
+            "description": "When the thread last did anything",
+            "format": "date-time",
+            "type": "string"
+          },
+          "parent_id": {
+            "description": "For subagents, ID of the thread that spawned it",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The agent's session id, unset while a waiting thread hasn't started",
+            "type": "string"
+          },
+          "stage": {
+            "description": "Where the thread sits in its lifecycle",
+            "type": "string"
+          },
+          "status": {
+            "description": "Status of the thread",
+            "enum": [
+              "active",
+              "waiting",
+              "closed",
+              "deleted"
+            ],
+            "type": "string"
+          },
+          "stop_reason": {
+            "description": "Why the thread's last turn stopped",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "user_id": {
+            "description": "ID of the user who started the thread",
+            "type": "string"
+          },
+          "worktree_repos": {
+            "description": "Repositories the thread has its own worktree of",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "DevboxThreadInput": {
+        "title": "DevboxThreadInput",
+        "description": "Input for starting a thread in a devbox instance",
+        "properties": {
+          "title": {
+            "description": "Title of the thread",
+            "type": "string"
+          },
+          "agent": {
+            "description": "Defaults to the instance's agent",
+            "enum": [
+              "claude",
+              "codex",
+              "opencode",
+              "gemini",
+              "pi",
+              "agy"
+            ],
+            "type": "string"
+          },
+          "cwd": {
+            "description": "~ or ~/<repository>",
+            "type": "string"
+          },
+          "model": {
+            "description": "Defaults to the agent's default model",
+            "type": "string"
+          },
+          "prompt": {
+            "description": "An optional first prompt",
+            "type": "string"
+          },
+          "worktree_repos": {
+            "description": "Repositories to give the thread its own worktree of",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "Git": {
@@ -3707,6 +4274,618 @@
     }
   },
   "paths": {
+    "/v1/api/ai/devboxes": {
+      "get": {
+        "tags": [
+          "devbox"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Console.OpenAPI.AI.Devbox.List"
+                }
+              }
+            },
+            "description": "no description"
+          }
+        },
+        "operationId": "ListDevboxes",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cluster_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "workbench_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "x-required-scopes": [
+          "workbench.read"
+        ]
+      }
+    },
+    "/v1/api/ai/devboxes/instances/{id}": {
+      "get": {
+        "tags": [
+          "devbox"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevboxInstance"
+                }
+              }
+            },
+            "description": "no description"
+          }
+        },
+        "operationId": "GetDevboxInstance",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-required-scopes": [
+          "workbench.read"
+        ]
+      }
+    },
+    "/v1/api/ai/devboxes/instances/{id}/cancel": {
+      "post": {
+        "tags": [
+          "devbox"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevboxInstance"
+                }
+              }
+            },
+            "description": "no description"
+          }
+        },
+        "operationId": "CancelDevboxInstance",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-required-scopes": [
+          "workbench.write"
+        ]
+      }
+    },
+    "/v1/api/ai/devboxes/instances/{id}/keepawake": {
+      "delete": {
+        "tags": [
+          "devbox"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevboxInstance"
+                }
+              }
+            },
+            "description": "no description"
+          }
+        },
+        "operationId": "CancelDevboxKeepAwake",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-required-scopes": [
+          "workbench.write"
+        ]
+      },
+      "post": {
+        "tags": [
+          "devbox"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevboxInstance"
+                }
+              }
+            },
+            "description": "no description"
+          }
+        },
+        "operationId": "KeepDevboxInstanceAwake",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevboxKeepAwakeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "x-required-scopes": [
+          "workbench.write"
+        ]
+      }
+    },
+    "/v1/api/ai/devboxes/instances/{id}/resume": {
+      "post": {
+        "tags": [
+          "devbox"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevboxInstance"
+                }
+              }
+            },
+            "description": "no description"
+          }
+        },
+        "operationId": "ResumeDevboxInstance",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-required-scopes": [
+          "workbench.write"
+        ]
+      }
+    },
+    "/v1/api/ai/devboxes/instances/{id}/snapshots": {
+      "post": {
+        "tags": [
+          "devbox"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevboxSnapshot"
+                }
+              }
+            },
+            "description": "no description"
+          }
+        },
+        "operationId": "CreateDevboxSnapshot",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevboxSnapshotInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "x-required-scopes": [
+          "workbench.write"
+        ]
+      }
+    },
+    "/v1/api/ai/devboxes/instances/{id}/suspend": {
+      "post": {
+        "tags": [
+          "devbox"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevboxInstance"
+                }
+              }
+            },
+            "description": "no description"
+          }
+        },
+        "operationId": "SuspendDevboxInstance",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-required-scopes": [
+          "workbench.write"
+        ]
+      }
+    },
+    "/v1/api/ai/devboxes/instances/{id}/threads": {
+      "get": {
+        "tags": [
+          "devbox"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Console.OpenAPI.AI.DevboxThread.List"
+                }
+              }
+            },
+            "description": "no description"
+          }
+        },
+        "operationId": "ListDevboxThreads",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_deleted",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "x-required-scopes": [
+          "workbench.read"
+        ]
+      },
+      "post": {
+        "tags": [
+          "devbox"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevboxThread"
+                }
+              }
+            },
+            "description": "no description"
+          }
+        },
+        "operationId": "CreateDevboxThread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevboxThreadInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "x-required-scopes": [
+          "workbench.write"
+        ]
+      }
+    },
+    "/v1/api/ai/devboxes/snapshots/{id}": {
+      "delete": {
+        "tags": [
+          "devbox"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevboxSnapshot"
+                }
+              }
+            },
+            "description": "no description"
+          }
+        },
+        "operationId": "DeleteDevboxSnapshot",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-required-scopes": [
+          "workbench.write"
+        ]
+      },
+      "get": {
+        "tags": [
+          "devbox"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevboxSnapshot"
+                }
+              }
+            },
+            "description": "no description"
+          }
+        },
+        "operationId": "GetDevboxSnapshot",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-required-scopes": [
+          "workbench.read"
+        ]
+      }
+    },
+    "/v1/api/ai/devboxes/snapshots/{id}/restore": {
+      "post": {
+        "tags": [
+          "devbox"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevboxInstance"
+                }
+              }
+            },
+            "description": "no description"
+          }
+        },
+        "operationId": "RestoreDevboxSnapshot",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevboxInstanceInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "x-required-scopes": [
+          "workbench.write"
+        ]
+      }
+    },
+    "/v1/api/ai/devboxes/threads/{id}": {
+      "get": {
+        "tags": [
+          "devbox"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevboxThread"
+                }
+              }
+            },
+            "description": "no description"
+          }
+        },
+        "operationId": "GetDevboxThread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-required-scopes": [
+          "workbench.read"
+        ]
+      }
+    },
+    "/v1/api/ai/devboxes/threads/{id}/prompts": {
+      "post": {
+        "tags": [
+          "devbox"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevboxThread"
+                }
+              }
+            },
+            "description": "no description"
+          }
+        },
+        "operationId": "PromptDevboxThread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevboxPromptInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "x-required-scopes": [
+          "workbench.write"
+        ]
+      }
+    },
+    "/v1/api/ai/devboxes/{id}": {
+      "get": {
+        "tags": [
+          "devbox"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Devbox"
+                }
+              }
+            },
+            "description": "no description"
+          }
+        },
+        "operationId": "GetDevbox",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-required-scopes": [
+          "workbench.read"
+        ]
+      }
+    },
     "/v1/api/ai/runs": {
       "get": {
         "tags": [
@@ -4490,6 +5669,179 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          }
+        ],
+        "x-required-scopes": [
+          "workbench.read"
+        ]
+      }
+    },
+    "/v1/api/ai/workbenches/{id}/devboxes/instances": {
+      "get": {
+        "tags": [
+          "devbox"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Console.OpenAPI.AI.DevboxInstance.List"
+                }
+              }
+            },
+            "description": "no description"
+          }
+        },
+        "operationId": "ListDevboxInstances",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "pending",
+                "provisioning",
+                "running",
+                "suspended",
+                "snapshotting",
+                "completed",
+                "failed",
+                "cancelled"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mine",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_ended",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "x-required-scopes": [
+          "workbench.read"
+        ]
+      },
+      "post": {
+        "tags": [
+          "devbox"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevboxInstance"
+                }
+              }
+            },
+            "description": "no description"
+          }
+        },
+        "operationId": "CreateDevboxInstance",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevboxInstanceInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "x-required-scopes": [
+          "workbench.write"
+        ]
+      }
+    },
+    "/v1/api/ai/workbenches/{id}/devboxes/snapshots": {
+      "get": {
+        "tags": [
+          "devbox"
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Console.OpenAPI.AI.DevboxSnapshot.List"
+                }
+              }
+            },
+            "description": "no description"
+          }
+        },
+        "operationId": "ListDevboxSnapshots",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "type": "integer"
             }
           }
         ],

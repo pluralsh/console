@@ -64,7 +64,6 @@ fragment ServiceTemplateWithoutConfiguration on ServiceTemplate {
       value
     }
     url
-    values
     valuesFiles
     version
   }

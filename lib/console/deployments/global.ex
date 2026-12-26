@@ -40,6 +40,52 @@ defmodule Console.Deployments.Global do
   end
   def fetch_contexts(_), do: []
 
+  # a template binds the contexts it names to every service it spawns (see `ServiceTemplate.load_contexts/1`), so naming
+  # one needs read on it, like binding one to a service (see `Services.post_validate/3`).  Names it already had aren't
+  # rechecked, so its other writers can still edit it
+  defp validate_contexts(%ServiceTemplate{contexts: [_ | _] = names} = tpl, prev, %User{} = user) do
+    (names -- prev)
+    |> fetch_contexts()
+    |> Enum.reduce_while({:ok, tpl}, fn ctx, acc ->
+      case allow(ctx, scoped_to(user, "service.context", :read), :read) do
+        {:ok, _} -> {:cont, acc}
+        _ -> {:halt, {:error, "you cannot use service context #{ctx.name} without access to it"}}
+      end
+    end)
+  end
+  defp validate_contexts(tpl, _, _), do: {:ok, tpl}
+
+  # write is checked again as saved, so a project can't be changed (or cleared, which targets every cluster) without write
+  # where it ends up
+  defp allow_moved(resource, %User{} = user) do
+    case allow(resource, user, :write) do
+      {:ok, _} = ok -> ok
+      _ -> {:error, "you need write access to the project this is moved to"}
+    end
+  end
+
+  defp template_contexts(%ServiceTemplate{contexts: [_ | _] = names}), do: names
+  defp template_contexts(_), do: []
+
+  # names rendered per cluster (see `dynamic_template/3`) couldn't be checked when the template was written, so they only
+  # bind contexts of the global service's own project, unless the template also names the context literally.  A global
+  # service without a project is left alone: writing one takes write on the deployment settings, which every project's
+  # rbac falls back to, so its writers can read every context anyway
+  defp scope_contexts(%ServiceTemplate{contexts: [_ | _] = rendered, inferred_contexts: [_ | _] = ids} = tpl, %ServiceTemplate{contexts: [_ | _] = raw}, %GlobalService{project_id: pid})
+      when is_binary(pid) do
+    refused =
+      Enum.zip(raw, rendered)
+      |> Enum.reject(fn {raw_name, name} -> raw_name == name end)
+      |> Enum.map(&elem(&1, 1))
+      |> Kernel.--(raw)
+      |> fetch_contexts()
+      |> Enum.filter(& &1.project_id != pid)
+      |> MapSet.new(& &1.id)
+
+    %{tpl | inferred_contexts: Enum.reject(ids, &MapSet.member?(refused, &1))}
+  end
+  defp scope_contexts(tpl, _, _), do: tpl
+
   def enqueue(%GlobalService{} = global) do
     global
     |> Ecto.Changeset.change(%{next_poll_at: Timex.now()})
@@ -58,6 +104,8 @@ defmodule Console.Deployments.Global do
       |> allow(user, :write)
       |> when_ok(:insert)
     end)
+    |> add_operation(:source, fn %{global: global} -> validate_source(global, nil, user) end)
+    |> add_operation(:contexts, fn %{global: global} -> validate_contexts(Repo.preload(global, [:template]).template, [], user) end)
     |> add_operation(:conflicts, fn %{global: global} -> check_conflicts(global) end)
     |> add_operation(:rev, fn %{global: global} ->
       Repo.preload(global, template: :dependencies)
@@ -70,6 +118,16 @@ defmodule Console.Deployments.Global do
   end
 
   def create(attrs, %User{} = user), do: create(attrs, nil, user)
+
+  # a global service copies its source service, configuration and secrets included, to every cluster it targets, so
+  # cloning one needs the write access reading those takes
+  defp validate_source(%GlobalService{service_id: id} = global, prev, user) when is_binary(id) and id != prev do
+    case allow(Services.get_service!(id), scoped_to(user, :service, :write), :write) do
+      {:ok, _} -> {:ok, global}
+      _ -> {:error, "you need write access to a service to make it global"}
+    end
+  end
+  defp validate_source(global, _, _), do: {:ok, global}
 
   @doc """
   Force syncs a global service to any target cluster
@@ -96,6 +154,11 @@ defmodule Console.Deployments.Global do
       global
       |> GlobalService.changeset(attrs)
       |> Repo.update()
+    end)
+    |> add_operation(:moved, fn %{global: global} -> allow_moved(get!(global.id), user) end)
+    |> add_operation(:source, fn %{global: global, fetch: prev} -> validate_source(global, prev.service_id, user) end)
+    |> add_operation(:contexts, fn %{global: global, fetch: prev} ->
+      validate_contexts(Repo.preload(global, [:template]).template, template_contexts(prev.template), user)
     end)
     |> add_operation(:conflicts, fn %{global: global} -> check_conflicts(global) end)
     |> add_operation(:rev, fn %{global: global} ->
@@ -149,6 +212,7 @@ defmodule Console.Deployments.Global do
       |> allow(user, :create)
       |> when_ok(:insert)
     end)
+    |> add_operation(:contexts, fn %{ns: ns} -> validate_contexts(Repo.preload(ns, [:service]).service, [], user) end)
     |> add_operation(:rev, fn %{ns: ns} ->
       Repo.preload(ns, [service: :dependencies])
       |> Map.get(:service)
@@ -165,12 +229,18 @@ defmodule Console.Deployments.Global do
   @spec update_managed_namespace(map, binary, User.t) :: namespace_resp
   def update_managed_namespace(attrs, namespace_id, %User{} = user) do
     start_transaction()
-    |> add_operation(:ns, fn _ ->
+    |> add_operation(:fetch, fn _ ->
       get_namespace!(namespace_id)
       |> Repo.preload([service: :dependencies])
       |> allow(user, :write)
-      |> when_ok(&ManagedNamespace.changeset(&1, attrs))
-      |> when_ok(:update)
+    end)
+    |> add_operation(:ns, fn %{fetch: ns} ->
+      ManagedNamespace.changeset(ns, attrs)
+      |> Repo.update()
+    end)
+    |> add_operation(:moved, fn %{ns: ns} -> allow_moved(get_namespace!(ns.id), user) end)
+    |> add_operation(:contexts, fn %{ns: ns, fetch: prev} ->
+      validate_contexts(Repo.preload(ns, [:service]).service, template_contexts(prev.service), user)
     end)
     |> add_operation(:rev, fn %{ns: ns} ->
       Repo.preload(ns, [service: :dependencies])
@@ -246,6 +316,7 @@ defmodule Console.Deployments.Global do
         tpl
         |> dynamic_template(cluster, global)
         |> ServiceTemplate.load_contexts()
+        |> scope_contexts(tpl, global)
         |> ServiceTemplate.attributes()
         |> Map.put(:owner_id, gid)
         |> Map.put(:dependencies, svc_deps(tpl.dependencies, []))
@@ -267,6 +338,7 @@ defmodule Console.Deployments.Global do
     tpl    = Repo.preload(tpl, [:dependencies])
     tpl    = dynamic_template(tpl, dest.cluster, global)
              |> ServiceTemplate.load_contexts()
+             |> scope_contexts(tpl, global)
     case diff?(tpl, dest) do
       true -> ServiceTemplate.attributes(tpl)
               |> Map.put(:dependencies, svc_deps(tpl.dependencies, dest.dependencies))

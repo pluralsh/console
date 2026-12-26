@@ -2421,7 +2421,6 @@ export const ServiceTemplateWithoutConfigurationFragmentDoc = /*#__PURE__*/ gql`
       value
     }
     url
-    values
     valuesFiles
     version
   }
@@ -6570,6 +6569,7 @@ export const WorkbenchToolConfigurationFieldsFragmentDoc = /*#__PURE__*/ gql`
     headers {
       name
       value
+      secret
     }
     body
     inputSchema
@@ -11394,11 +11394,6 @@ export const RefreshDocument = /*#__PURE__*/ gql`
 }
     ${UserFragmentDoc}
 ${RefreshTokenFragmentDoc}` as unknown as DocumentNode<Types.RefreshQuery, Types.RefreshQueryVariables>;
-export const TemporaryTokenDocument = /*#__PURE__*/ gql`
-    query TemporaryToken {
-  temporaryToken
-}
-    ` as unknown as DocumentNode<Types.TemporaryTokenQuery, Types.TemporaryTokenQueryVariables>;
 export const SignInDocument = /*#__PURE__*/ gql`
     mutation signIn($email: String!, $password: String!) {
   signIn(email: $email, password: $password) {

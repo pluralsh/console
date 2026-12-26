@@ -504,7 +504,31 @@ defmodule Console.Deployments.Services do
   end
   def authorized(_, _, _), do: {:error, "you cannot access this resource"}
 
-  def post_validate(%Service{} = service, %User{} = user) do
+  @doc """
+  Checks what a service binds that its write access doesn't cover: write on each stack it imports, and read on each
+  context newly bound to it (contexts are project-owned and can hold secrets), skipping the context ids in `prev`, the
+  ones it was already bound to
+  """
+  @spec post_validate(Service.t, User.t, [binary]) :: service_resp
+  def post_validate(%Service{} = service, %User{} = user, prev \\ []) do
+    with {:ok, service} <- validate_imports(service, user),
+      do: validate_contexts(service, user, prev)
+  end
+
+  defp validate_contexts(%Service{} = service, %User{} = user, prev) do
+    %{context_bindings: bindings} = Repo.preload(service, [context_bindings: :context])
+
+    bindings
+    |> Enum.reject(& &1.context_id in prev)
+    |> Enum.reduce_while({:ok, service}, fn %{context: ctx}, acc ->
+      case allow(ctx, scoped_to(user, "service.context", :read), :read) do
+        {:ok, _} -> {:cont, acc}
+        _ -> {:halt, {:error, "you cannot bind service context #{ctx.name} without access to it"}}
+      end
+    end)
+  end
+
+  defp validate_imports(%Service{} = service, %User{} = user) do
     case Repo.preload(service, [imports: [:service, :stack]]) do
       %Service{imports: [_ | _] = imports} ->
         Enum.reduce_while(imports, {:ok, service}, fn imp, acc ->
@@ -549,10 +573,13 @@ defmodule Console.Deployments.Services do
     start_transaction()
     |> add_operation(:check, fn _ ->
       get_service!(service_id)
+      |> Repo.preload([:context_bindings])
       |> allow(user, :write)
     end)
     |> add_operation(:update, fn %{check: svc} -> update_service(attrs, svc) end)
-    |> add_operation(:validate, fn %{update: base} -> post_validate(base, user) end)
+    |> add_operation(:validate, fn %{update: base, check: svc} ->
+      post_validate(base, user, Enum.map(svc.context_bindings, & &1.context_id))
+    end)
     |> execute(extract: :update)
     |> notify(:update, user)
   end

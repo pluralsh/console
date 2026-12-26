@@ -605,6 +605,7 @@ defmodule Console.Deployments.Git do
     end
     |> allow(user, :write)
     |> when_ok(&Catalog.changeset(&1, attrs))
+    |> when_ok(&allow(&1, user, :write))
     |> when_ok(&Repo.insert_or_update/1)
     |> notify(:create, user)
   end
@@ -644,6 +645,7 @@ defmodule Console.Deployments.Git do
     end
     |> allow(user, :write)
     |> when_ok(&Observer.changeset(&1, attrs))
+    |> when_ok(&allow(&1, user, :write))
     |> when_ok(&Repo.insert_or_update/1)
   end
 

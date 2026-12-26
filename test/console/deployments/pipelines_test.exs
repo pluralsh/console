@@ -35,17 +35,7 @@ defmodule Console.Deployments.PipelinesTest do
             from: "dev",
             to: "prod",
             gates: [
-              %{type: :approval, name: "approve"},
-                  %{
-                    type: :job,
-                    name: "integration",
-                    spec: %{
-                job: %{
-                  namespace: "namespace",
-                  containers: [%{image: "my-test:latest"}]
-                }
-                    }
-                  }
+              %{type: :approval, name: "approve"}
         ]
               }
             ]
@@ -72,19 +62,28 @@ defmodule Console.Deployments.PipelinesTest do
       assert edge.from_id == dev.id
       assert edge.to_id == prod.id
 
-      [gate, job_gate] = edge.gates
+      [gate] = edge.gates
       assert gate.name == "approve"
       assert gate.type == :approval
       assert gate.edge_id == edge.id
 
-      assert job_gate.name == "integration"
-      assert job_gate.type == :job
-      assert job_gate.edge_id == edge.id
-      assert job_gate.spec.job.namespace == "namespace"
-      [container] = job_gate.spec.job.containers
-      assert container.image == "my-test:latest"
-
       assert_receive {:event, %PubSub.PipelineUpserted{item: ^pipeline}}
+    end
+
+    test "job gates are deprecated and refused" do
+      [svc, svc2] = insert_list(2, :service)
+
+      {:error, _} = Pipelines.upsert(%{
+        stages: [
+          %{name: "dev", services: [%{name: svc.name, handle: svc.cluster.handle}]},
+          %{name: "prod", services: [%{name: svc2.name, handle: svc2.cluster.handle}]}
+        ],
+        edges: [%{from: "dev", to: "prod", gates: [
+          %{type: :job, name: "integration", cluster_id: svc2.cluster_id, spec: %{job: %{namespace: "ns", raw: "kind: Job"}}}
+        ]}]
+      }, "my-pipeline", admin_user())
+
+      refute Console.Repo.get_by(Console.Schema.PipelineGate, name: "integration")
     end
 
     test "it can update a pipeline with stages" do
@@ -1467,15 +1466,12 @@ defmodule Console.Deployments.PipelinesTest do
     test "it will fetch eligible gates for a cluster" do
       cluster = insert(:cluster)
       other   = insert(:cluster)
-      job = insert(:pipeline_gate, type: :job, state: :pending, cluster: cluster)
+      insert(:pipeline_gate, type: :job, state: :pending, cluster: cluster)
       insert(:pipeline_gate, type: :job, state: :pending, cluster: other)
-      insert(:pipeline_gate, type: :job, state: :open, cluster: cluster)
-      insert(:pipeline_gate, type: :job, state: :closed, cluster: cluster)
       insert(:pipeline_gate, type: :approval)
 
-      [found] = Pipelines.for_cluster(cluster)
-
-      assert found.id == job.id
+      # job gates are deprecated, so a cluster is never handed one to run
+      assert Pipelines.for_cluster(cluster) == []
     end
   end
 

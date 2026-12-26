@@ -70,6 +70,20 @@ defmodule Console.Deployments.WorkbenchesTest do
   end
 
   describe "create_workbench/2" do
+    test "a new workbench's own write bindings don't let its creator create it" do
+      user = insert(:user)
+      project = insert(:project)
+
+      {:error, _} = Workbenches.create_workbench(%{name: "wb", project_id: project.id, write_bindings: [%{user_id: user.id}]}, user)
+      {:error, _} = Workbenches.create_tool(%{
+        name: "tool",
+        tool: :http,
+        project_id: project.id,
+        write_bindings: [%{user_id: user.id}],
+        configuration: %{http: %{url: "https://example.com", method: :get, input_schema: %{"type" => "object", "properties" => %{}, "required" => []}}}
+      }, user)
+    end
+
     test "project writers can create a workbench" do
       user = insert(:user)
       project = insert(:project, write_bindings: [%{user_id: user.id}])
@@ -475,10 +489,25 @@ defmodule Console.Deployments.WorkbenchesTest do
   end
 
   describe "create_tool/2" do
+    test "project writers can't bind a cloud connection they can't read" do
+      user = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+      hidden = insert(:cloud_connection)
+      readable = insert(:cloud_connection, read_bindings: [%{user_id: user.id}])
+      attrs = fn conn -> %{name: "cloud", tool: :cloud, categories: [:infrastructure], project_id: project.id, cloud_connection_id: conn.id} end
+
+      {:error, _} = Workbenches.create_tool(attrs.(hidden), user)
+      {:ok, tool} = Workbenches.create_tool(attrs.(readable), user)
+
+      # nor swap one in later, though a tool keeps working with the connection it already has
+      {:error, _} = Workbenches.update_tool(%{cloud_connection_id: hidden.id}, tool.id, user)
+      {:ok, _} = Workbenches.update_tool(%{name: "renamed"}, tool.id, user)
+    end
+
     test "project writers can create each tool type with a likely configuration" do
       user = insert(:user)
       project = insert(:project, write_bindings: [%{user_id: user.id}])
-      cloud_connection = insert(:cloud_connection)
+      cloud_connection = insert(:cloud_connection, read_bindings: [%{user_id: user.id}])
 
       cases = [
         {:http, [configuration: %{http: %{

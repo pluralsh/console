@@ -8,7 +8,7 @@ defmodule ConsoleWeb.OpenAPI.CD.GlobalServiceController do
   use ConsoleWeb, :api_controller
   import Console.Deployments.Policies, only: [allow: 3]
   alias Console.Deployments.Global
-  alias Console.Schema.GlobalService
+  alias Console.Schema.{GlobalService, ServiceTemplate}
 
   plug Scope, [resource: :global, action: :read] when action in [:show, :index]
   plug Scope, [resource: :global, action: :write] when action in [:create, :update, :delete, :sync]
@@ -29,6 +29,7 @@ defmodule ConsoleWeb.OpenAPI.CD.GlobalServiceController do
     Global.get!(id)
     |> Repo.preload([template: :dependencies])
     |> allow(user, :read)
+    |> when_ok(&hide_template_values(&1, user))
     |> successful(conn, OpenAPI.CD.GlobalService)
   end
 
@@ -54,8 +55,13 @@ defmodule ConsoleWeb.OpenAPI.CD.GlobalServiceController do
     |> apply_filters(query_params)
     |> GlobalService.ordered()
     |> GlobalService.preloaded([template: :dependencies])
-    |> paginate(conn, OpenAPI.CD.GlobalService)
+    |> paginate(conn, OpenAPI.CD.GlobalService, &hide_template_values(&1, user))
   end
+
+  # a template's values are as secret as its configuration, as over graphql
+  defp hide_template_values(%GlobalService{template: %ServiceTemplate{} = tpl} = global, user),
+    do: %{global | template: hide_helm_values(tpl, user, :write)}
+  defp hide_template_values(global, _), do: global
 
   defp apply_filters(query, params) do
     Enum.reduce(params, query, fn

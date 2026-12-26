@@ -241,6 +241,38 @@ defmodule Console.GraphQl.Deployments.WorkbenchQueriesTest do
       assert ids_equal(found["tools"], [tool1, tool2])
     end
 
+    test "workbench readers never see a tool's secret http header values" do
+      user = insert(:user)
+      workbench = insert(:workbench, read_bindings: [%{user_id: user.id}])
+      # a tool in a project the reader has nothing to do with, and a header stored before headers could be marked secret
+      tool = insert(:workbench_tool, project: insert(:project), configuration: %{http: %{
+        url: "https://example.com",
+        method: :get,
+        input_schema: %{"type" => "object"},
+        headers: [
+          %{name: "Authorization", value: "Bearer key"},
+          %{name: "X-Legacy", value: "legacy-key", secret: nil},
+          %{name: "Accept", value: "application/json", secret: false}
+        ]
+      }})
+      insert(:workbench_tool_association, workbench: workbench, tool: tool)
+
+      {:ok, %{data: %{"workbench" => found}}} = run_query("""
+        query Workbench($id: ID!) {
+          workbench(id: $id) {
+            tools { configuration { http { headers { name value secret } } } }
+          }
+        }
+      """, %{"id" => workbench.id}, %{current_user: user})
+
+      assert [%{"configuration" => %{"http" => %{"headers" => headers}}}] = found["tools"]
+      assert headers == [
+        %{"name" => "Authorization", "value" => "*****", "secret" => true},
+        %{"name" => "X-Legacy", "value" => "*****", "secret" => true},
+        %{"name" => "Accept", "value" => "application/json", "secret" => false}
+      ]
+    end
+
     test "it returns the configured Docker registry URL" do
       workbench = insert(:workbench)
 

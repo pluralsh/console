@@ -545,6 +545,104 @@ defmodule Console.GraphQl.Deployments.WorkbenchMutationsTest do
       assert updated["id"] == tool.id
       assert updated["name"] == tool.name
     end
+
+    test "secret http headers are obfuscated, and keep their value when sent back obfuscated" do
+      tool = insert(:workbench_tool)
+      update = fn headers ->
+        run_query("""
+          mutation WorkbenchToolUpdate($id: ID!, $attributes: WorkbenchToolAttributes!) {
+            updateWorkbenchTool(id: $id, attributes: $attributes) {
+              configuration { http { headers { name value secret } } }
+            }
+          }
+        """, %{"id" => tool.id, "attributes" => %{
+          "name" => tool.name,
+          "tool" => "HTTP",
+          "projectId" => tool.project_id,
+          "configuration" => %{"http" => %{
+            "url" => "https://updated.com",
+            "method" => "GET",
+            "headers" => headers,
+            "inputSchema" => JSON.encode!(%{"type" => "object", "properties" => %{}, "required" => []})
+          }}
+        }}, %{current_user: admin_user()})
+      end
+      raw = fn -> Console.Repo.get(Console.Schema.WorkbenchTool, tool.id).configuration.http.headers end
+      stored = fn -> Enum.map(raw.(), &%{&1 | value: Console.Schema.WorkbenchTool.header_value(&1)}) end
+
+      {:ok, %{data: %{"updateWorkbenchTool" => updated}}} = update.([
+        %{"name" => "Authorization", "value" => "Bearer key"},
+        %{"name" => "Accept", "value" => "application/json", "secret" => false}
+      ])
+
+      assert updated["configuration"]["http"]["headers"] == [
+        %{"name" => "Authorization", "value" => "*****", "secret" => true},
+        %{"name" => "Accept", "value" => "application/json", "secret" => false}
+      ]
+
+      # secret values are only kept encrypted, the rest in plain text
+      assert [
+        %{name: "Authorization", value: nil, value_secret: "Bearer key"},
+        %{name: "Accept", value: "application/json", value_secret: nil}
+      ] = raw.()
+      assert %{rows: [[json]]} = Console.Repo.query!("SELECT configuration::text FROM workbench_tools WHERE id = $1", [Ecto.UUID.dump!(tool.id)])
+      refute json =~ "Bearer key"
+
+      # what the ui sends back after reading the tool
+      {:ok, %{data: %{"updateWorkbenchTool" => _}}} = update.(updated["configuration"]["http"]["headers"])
+      assert [%{name: "Authorization", value: "Bearer key", secret: true}, %{value: "application/json"}] = stored.()
+
+      {:ok, %{data: %{"updateWorkbenchTool" => _}}} = update.([%{"name" => "Authorization", "value" => "Bearer new"}])
+      assert [%{value: "Bearer new"}] = stored.()
+
+      # unmarking a header as secret moves its value back to plain text
+      {:ok, %{data: %{"updateWorkbenchTool" => _}}} = update.([%{"name" => "Authorization", "value" => "*****", "secret" => false}])
+      assert [%{value: "Bearer new", value_secret: nil, secret: false}] = raw.()
+      {:ok, %{data: %{"updateWorkbenchTool" => _}}} = update.([%{"name" => "Authorization", "value" => "Bearer new"}])
+      assert [%{value: nil, value_secret: "Bearer new"}] = raw.()
+
+      # repeated headers keep their own values, matched by occurrence
+      {:ok, %{data: %{"updateWorkbenchTool" => _}}} = update.([%{"name" => "X-Tag", "value" => "one"}, %{"name" => "X-Tag", "value" => "two"}])
+      {:ok, %{data: %{"updateWorkbenchTool" => _}}} = update.([%{"name" => "X-Tag", "value" => "*****"}, %{"name" => "X-Tag", "value" => "*****"}])
+      assert [%{value: "one"}, %{value: "two"}] = stored.()
+      {:ok, %{data: %{"updateWorkbenchTool" => _}}} = update.([%{"name" => "X-Tag", "value" => "new"}, %{"name" => "X-Tag", "value" => "*****"}])
+      assert [%{value: "new"}, %{value: "two"}] = stored.()
+
+      {:ok, %{data: %{"updateWorkbenchTool" => _}}} = update.([%{"name" => "Authorization", "value" => "Bearer new"}])
+
+      # an obfuscated value with nothing stored to keep is refused, never saved as the value
+      {:ok, %{errors: [_ | _]}} = update.([%{"name" => "X-Api-Key", "value" => "*****"}])
+      assert [%{name: "Authorization", value: "Bearer new"}] = stored.()
+    end
+
+    test "secret http headers stored in plain text before encryption are encrypted on their next save" do
+      tool = insert(:workbench_tool, configuration: %{http: %{
+        url: "https://example.com",
+        method: :get,
+        input_schema: %{"type" => "object"},
+        headers: [%{name: "Authorization", value: "Bearer legacy", secret: nil}]
+      }})
+      assert [%{value: "Bearer legacy"} = header] = refetch(tool).configuration.http.headers
+      assert Console.Schema.WorkbenchTool.header_value(header) == "Bearer legacy"
+
+      {:ok, %{data: %{"updateWorkbenchTool" => _}}} = run_query("""
+        mutation WorkbenchToolUpdate($id: ID!, $attributes: WorkbenchToolAttributes!) {
+          updateWorkbenchTool(id: $id, attributes: $attributes) { id }
+        }
+      """, %{"id" => tool.id, "attributes" => %{
+        "name" => tool.name,
+        "tool" => "HTTP",
+        "projectId" => tool.project_id,
+        "configuration" => %{"http" => %{
+          "url" => "https://example.com",
+          "method" => "GET",
+          "headers" => [%{"name" => "Authorization", "value" => "*****"}],
+          "inputSchema" => JSON.encode!(%{"type" => "object", "properties" => %{}, "required" => []})
+        }}
+      }}, %{current_user: admin_user()})
+
+      assert [%{value: nil, value_secret: "Bearer legacy", secret: true}] = refetch(tool).configuration.http.headers
+    end
   end
 
   describe "deleteWorkbenchTool" do

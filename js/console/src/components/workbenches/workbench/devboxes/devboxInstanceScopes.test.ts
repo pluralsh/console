@@ -91,14 +91,18 @@ describe('devboxSwitcherGroups', () => {
     instance('asleep', '2026-12-17T00:00:00Z', {
       status: DevboxInstanceStatus.Suspended,
     }),
+    instance('booting', '2026-12-16T00:00:00Z', {
+      status: DevboxInstanceStatus.Pending,
+    }),
   ]
   const shape = (groups: ReturnType<typeof devboxSwitcherGroups>) =>
     groups.map(({ key, instances }) => [key, instances.map(({ id }) => id)])
 
-  it('lists favorites, then running (what needs review first), then suspended', () => {
+  it('lists favorites, then running (what needs review first), then starting, then suspended', () => {
     expect(shape(devboxSwitcherGroups(instances, ['starred']))).toEqual([
       ['favorites', ['starred']],
       ['running', ['asks', 'new', 'old']],
+      ['starting', ['booting']],
       ['suspended', ['asleep']],
     ])
   })

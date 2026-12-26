@@ -112,6 +112,32 @@ defmodule Console.GraphQl.Deployments.GlobalQueriesTest do
       assert found["id"] == gs.id
     end
 
+    test "only admins can read a global service template's helm values, like its configuration" do
+      user = insert(:user)
+      project = insert(:project, read_bindings: [%{user_id: user.id}])
+      helm = Console.Schema.Service.Helm.put_values(%Console.Schema.Service.Helm{chart: "chart"}, "secret: value")
+      gs = insert(:global_service, project: project, template: insert(:service_template, helm: helm))
+
+      query = """
+        query Get($id: ID!) {
+          globalService(id: $id) { template { helm { chart values } } }
+        }
+      """
+
+      {:ok, %{data: %{"globalService" => found}}} = run_query(query, %{"id" => gs.id}, %{current_user: admin_user()})
+      assert found["template"]["helm"]["values"] == "secret: value"
+
+      {:ok, %{errors: [_ | _], data: %{"globalService" => found}}} = run_query(query, %{"id" => gs.id}, %{current_user: user})
+      assert found["template"]["helm"]["chart"] == "chart"
+      refute found["template"]["helm"]["values"]
+
+      {:ok, %{errors: [_ | _]}} = run_query("""
+        query Get($id: ID!) {
+          globalService(id: $id) { template { configuration { name value } } }
+        }
+      """, %{"id" => gs.id}, %{current_user: user})
+    end
+
     test "non project readers cannot fetch a global service" do
       user = insert(:user)
       project = insert(:project)

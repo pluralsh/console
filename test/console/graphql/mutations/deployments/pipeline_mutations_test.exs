@@ -36,7 +36,7 @@ defmodule Console.GraphQl.Deployments.PipelineMutationsTest do
         ],
         "edges" => [
           %{"from" => "dev", "to" => "prod", "gates" => [
-            %{"type" => "JOB", "clusterId" => svc2.cluster_id, "name" => "approve"}
+            %{"type" => "APPROVAL", "clusterId" => svc2.cluster_id, "name" => "approve"}
           ]}
         ]
       }}, %{current_user: user})
@@ -61,7 +61,7 @@ defmodule Console.GraphQl.Deployments.PipelineMutationsTest do
 
       [gate] = edge["gates"]
 
-      assert gate["type"] == "JOB"
+      assert gate["type"] == "APPROVAL"
       assert gate["name"] == "approve"
       assert gate["cluster"]["id"] == svc2.cluster_id
     end

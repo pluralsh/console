@@ -193,6 +193,28 @@ defmodule Console.Deployments.ServicesTest do
   end
 
   describe "#update_service/3" do
+    test "binding a service context requires read on it, but contexts already bound aren't rechecked" do
+      user = insert(:user)
+      cluster = insert(:cluster, write_bindings: [%{user_id: user.id}])
+      git = insert(:git_repository)
+      hidden = insert(:service_context, project: insert(:project))
+      readable = insert(:service_context, project: insert(:project, read_bindings: [%{user_id: user.id}]))
+      attrs = %{name: "svc", namespace: "svc", repository_id: git.id, git: %{ref: "main", folder: "k8s"}}
+
+      {:error, _} = Services.create_service(Map.put(attrs, :context_bindings, [%{context_id: hidden.id}]), cluster.id, user)
+
+      {:ok, svc} = Services.create_service(Map.put(attrs, :context_bindings, [%{context_id: readable.id}]), cluster.id, user)
+
+      {:error, _} = Services.update_service(%{context_bindings: [%{context_id: readable.id}, %{context_id: hidden.id}]}, svc.id, user)
+      assert [%{context_id: id}] = Console.Repo.preload(svc, [:context_bindings], force: true).context_bindings
+      assert id == readable.id
+
+      # bound by someone who can read it, the service's other writers can still edit the service
+      {:ok, _} = Services.update_service(%{context_bindings: [%{context_id: readable.id}, %{context_id: hidden.id}]}, svc.id, admin_user())
+      {:ok, _} = Services.update_service(%{git: %{ref: "master", folder: "k8s"}}, svc.id, user)
+      {:ok, _} = Services.update_service(%{context_bindings: [%{context_id: hidden.id}]}, svc.id, user)
+    end
+
     test "it will create a new revision of the service" do
       cluster = insert(:cluster)
       user = admin_user()

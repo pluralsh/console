@@ -181,19 +181,16 @@ defmodule Console.GraphQl.Deployments.PipelineQueriesTest do
     test "it will fetch the gates configured for a cluster" do
       cluster = insert(:cluster)
       other   = insert(:cluster)
-      job = insert(:pipeline_gate, type: :job, state: :pending, cluster: cluster)
+      insert(:pipeline_gate, type: :job, state: :pending, cluster: cluster)
       insert(:pipeline_gate, type: :job, state: :pending, cluster: other)
-      insert(:pipeline_gate, type: :job, state: :open, cluster: cluster)
-      insert(:pipeline_gate, type: :job, state: :closed, cluster: cluster)
       insert(:pipeline_gate, type: :approval)
 
-      {:ok, %{data: %{"clusterGates" => [found]}}} = run_query("""
+      # job gates are deprecated, so a cluster is never handed one to run
+      {:ok, %{data: %{"clusterGates" => []}}} = run_query("""
         query {
           clusterGates { id }
         }
       """, %{}, %{cluster: cluster})
-
-      assert found["id"] == job.id
     end
   end
 
@@ -201,10 +198,8 @@ defmodule Console.GraphQl.Deployments.PipelineQueriesTest do
     test "it will fetch the gates configured for a cluster" do
       cluster = insert(:cluster)
       other   = insert(:cluster)
-      job = insert(:pipeline_gate, type: :job, state: :pending, cluster: cluster)
+      insert(:pipeline_gate, type: :job, state: :pending, cluster: cluster)
       insert(:pipeline_gate, type: :job, state: :pending, cluster: other)
-      insert(:pipeline_gate, type: :job, state: :open, cluster: cluster)
-      insert(:pipeline_gate, type: :job, state: :closed, cluster: cluster)
       insert(:pipeline_gate, type: :approval)
 
       {:ok, %{data: %{"pagedClusterGates" => found}}} = run_query("""
@@ -215,8 +210,7 @@ defmodule Console.GraphQl.Deployments.PipelineQueriesTest do
         }
       """, %{}, %{cluster: cluster})
 
-      [node] = from_connection(found)
-      assert node["id"] == job.id
+      assert from_connection(found) == []
     end
   end
 
