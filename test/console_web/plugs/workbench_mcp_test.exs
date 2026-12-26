@@ -926,6 +926,72 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCPTest do
       assert hd(result["content"])["text"] =~ "denied"
     end
 
+    test "a call waiting on approval doesn't hold up the session's other calls" do
+      user = admin()
+      bench = insert(:workbench)
+      fun = http_tool(bench, :post, function: true)
+      tool = http_tool(bench, :get)
+      stub(Req, :request, fn _ -> {:ok, %Req.Response{status: 200, body: "some results"}} end)
+
+      {user, bench, session} = handshake(user, bench, "", @elicits)
+
+      waiting = Task.async(fn ->
+        call(user, bench, session, "tools/call", %{
+          "name" => "http_function_call_#{fun.name}",
+          "arguments" => %{"input" => %{"query" => "postgres"}, "explanation" => "needs doing"}
+        })
+      end)
+      approval = await_pending(bench)
+
+      read = Task.async(fn ->
+        call(user, bench, session, "tools/call", %{
+          "name" => "http_integration_#{tool.name}",
+          "arguments" => %{"input" => %{"query" => "postgres"}}
+        })
+      end)
+
+      result = Task.yield(read, :timer.seconds(5))
+      {:ok, _} = Console.AI.Workbench.MCP.Approvals.deny(approval.id, admin())
+      assert {:ok, %{"result" => read_result}} = result
+      refute read_result["isError"]
+      assert hd(read_result["content"])["text"] =~ "some results"
+
+      %{"result" => %{"isError" => true}} = Task.await(waiting, :timer.seconds(10))
+    end
+
+    test "a client's cancellation stops a call waiting on approval" do
+      user = admin()
+      bench = insert(:workbench)
+      fun = http_tool(bench, :post, function: true)
+      reject(Req, :request, 1)
+
+      {user, bench, session} = handshake(user, bench, "", @elicits)
+
+      waiting = Task.async(fn ->
+        request(user, bench, %{
+          "jsonrpc" => "2.0",
+          "id" => 4242,
+          "method" => "tools/call",
+          "params" => %{
+            "name" => "http_function_call_#{fun.name}",
+            "arguments" => %{"input" => %{"query" => "postgres"}, "explanation" => "needs doing"}
+          }
+        }, session: session)
+        |> json_response(200)
+      end)
+      _ = await_pending(bench)
+
+      request(user, bench, %{
+        "jsonrpc" => "2.0",
+        "method" => "notifications/cancelled",
+        "params" => %{"requestId" => 4242, "reason" => "user aborted"}
+      }, session: session)
+      |> response(202)
+
+      assert %{"id" => 4242, "error" => %{"message" => message}} = Task.await(waiting, :timer.seconds(5))
+      assert message =~ "cancelled"
+    end
+
     test "policy approvals don't skip the human" do
       user = admin()
       bench = insert(:workbench)
