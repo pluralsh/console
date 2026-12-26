@@ -28,6 +28,7 @@ import {
   WORKBENCH_DEVBOX_THREAD_QUERY_PARAM,
 } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
+import { isDocumentHidden } from 'utils/visibility'
 import { WorkbenchEmptyState } from '../../common/WorkbenchEmptyState'
 import { DevboxBrowserView } from './DevboxBrowserTab'
 import { DevboxPanelRail, useDevboxPanel } from './DevboxControlPanel'
@@ -486,7 +487,8 @@ const SETTLING_POLL_INTERVAL = 5_000
 // are ordered like theirs (writeDevboxRows) rather than written by Apollo: a
 // suspended copy read just before the box reported "resuming" would otherwise
 // take the launch screen down, and as Apollo skips writing a poll that answers
-// what it did last time, the later polls wouldn't put it back.
+// what it did last time, the later polls wouldn't put it back. Like Apollo's own
+// polls, it skips a hidden tab.
 function useStatusFallback(
   instanceId: string,
   { refetch }: Pick<ReturnType<typeof useDevboxInstanceQuery>, 'refetch'>,
@@ -495,8 +497,9 @@ function useStatusFallback(
   const client = useApolloClient()
   useEffect(() => {
     if (!settling || !instanceId) return
-    const poll = () =>
-      client
+    const poll = () => {
+      if (isDocumentHidden()) return
+      return client
         .query({
           query: DevboxInstanceDocument,
           variables: { id: instanceId },
@@ -512,6 +515,7 @@ function useStatusFallback(
           )
         )
         .catch(() => {})
+    }
     const timer = setInterval(poll, SETTLING_POLL_INTERVAL)
     return () => clearInterval(timer)
   }, [client, instanceId, settling])

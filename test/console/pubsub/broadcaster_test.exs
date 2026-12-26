@@ -15,6 +15,20 @@ defmodule Console.PubSub.BroadcasterTest do
       assert Queue.stats(name) == %{length: 0, dropped: 2}
     end
 
+    test "a push is dropped while the queue's mailbox already holds its bound" do
+      name = :"queue_#{System.unique_integer([:positive])}"
+      pid = start_supervised!({Queue, name: name, max: 3})
+
+      # suspended, the queue takes nothing in, so every push waits in its mailbox
+      :ok = :sys.suspend(pid)
+      for i <- 1..5, do: Queue.push(name, i)
+      assert {:message_queue_len, 3} = Process.info(pid, :message_queue_len)
+      :ok = :sys.resume(pid)
+
+      assert Queue.stats(name) == %{length: 3, dropped: 2}
+      assert [{name, max_demand: 10}] |> GenStage.stream() |> Enum.take(3) == [1, 2, 3]
+    end
+
     test "stats of a queue that isn't running are nil" do
       refute Queue.stats(:not_a_running_queue)
     end
