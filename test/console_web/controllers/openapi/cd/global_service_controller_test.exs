@@ -18,6 +18,36 @@ defmodule ConsoleWeb.OpenAPI.CD.GlobalServiceControllerTest do
       assert result["name"] == global.name
     end
 
+    test "only admins see the template's helm values, as over graphql", %{conn: conn} do
+      reader = insert(:user)
+      project = insert(:project, read_bindings: [%{user_id: reader.id}])
+      helm = Console.Schema.Service.Helm.put_values(%Console.Schema.Service.Helm{chart: "chart"}, "secret: value")
+      global = insert(:global_service, project: project, template: insert(:service_template, helm: helm))
+
+      show = fn user ->
+        conn
+        |> add_auth_headers(user)
+        |> get("/v1/api/cd/globalservices/#{global.id}")
+        |> json_response(200)
+      end
+      index = fn user ->
+        %{"data" => [found]} =
+          conn
+          |> add_auth_headers(user)
+          |> get("/v1/api/cd/globalservices")
+          |> json_response(200)
+        found
+      end
+
+      for fetch <- [show, index] do
+        assert fetch.(admin_user())["template"]["helm"]["values"] == "secret: value"
+
+        %{"template" => %{"helm" => found}} = fetch.(reader)
+        assert found["chart"] == "chart"
+        refute Map.has_key?(found, "values")
+      end
+    end
+
     test "it 403s if you cannot read", %{conn: conn} do
       user = insert(:user)
       project = insert(:project)

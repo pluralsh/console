@@ -32,6 +32,7 @@ defmodule ConsoleWeb.OpenAPI.CD.ServiceController do
     Services.get_service!(id)
     |> Repo.preload([:errors])
     |> allow(user, :read)
+    |> when_ok(&hide_helm_values(&1, user, :secrets))
     |> successful(conn, OpenAPI.CD.Service)
   end
 
@@ -58,7 +59,7 @@ defmodule ConsoleWeb.OpenAPI.CD.ServiceController do
     |> apply_filters(query_params)
     |> Service.ordered()
     |> Service.preloaded([:errors])
-    |> paginate(conn, OpenAPI.CD.Service)
+    |> paginate(conn, OpenAPI.CD.Service, &hide_helm_values(&1, user, :secrets))
   end
 
   defp apply_filters(query, params) do

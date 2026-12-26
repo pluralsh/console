@@ -20,6 +20,40 @@ defmodule ConsoleWeb.OpenAPI.CD.ServiceControllerTest do
       assert result["status"] == to_string(service.status)
     end
 
+    test "only users who can write the service see its helm values, as over graphql", %{conn: conn} do
+      reader = insert(:user)
+      writer = insert(:user)
+      helm = Console.Schema.Service.Helm.put_values(%Console.Schema.Service.Helm{chart: "chart"}, "secret: value")
+      service = insert(:service,
+        helm: helm,
+        read_bindings: [%{user_id: reader.id}],
+        write_bindings: [%{user_id: writer.id}]
+      )
+
+      show = fn user ->
+        conn
+        |> add_auth_headers(user)
+        |> get("/v1/api/cd/services/#{service.id}")
+        |> json_response(200)
+      end
+      index = fn user ->
+        %{"data" => [found]} =
+          conn
+          |> add_auth_headers(user)
+          |> get("/v1/api/cd/services")
+          |> json_response(200)
+        found
+      end
+
+      for fetch <- [show, index] do
+        assert fetch.(writer)["helm"]["values"] == "secret: value"
+
+        %{"helm" => found} = fetch.(reader)
+        assert found["chart"] == "chart"
+        refute Map.has_key?(found, "values")
+      end
+    end
+
     test "it 403s if you cannot read", %{conn: conn} do
       user = insert(:user)
       service = insert(:service)
