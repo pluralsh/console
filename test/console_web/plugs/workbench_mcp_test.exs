@@ -1023,6 +1023,139 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCPTest do
     end
   end
 
+  describe "stateless clients (2026-07-28)" do
+    test "server/discover offers the stateless era" do
+      user = admin()
+      bench = insert(:workbench)
+
+      %{"result" => result} = stateless(user, bench, "server/discover", nil, %{}) |> json_response(200)
+      assert "2026-07-28" in result["supportedVersions"]
+    end
+
+    test "an edit tool call asks for approval with an input request, and the retry's answer runs it" do
+      user = admin()
+      bench = insert(:workbench)
+      fun = http_tool(bench, :post, function: true)
+      expect(Req, :request, fn _ -> {:ok, %Req.Response{status: 200, body: "ran it"}} end)
+      name = "http_function_call_#{fun.name}"
+      args = %{"input" => %{"query" => "postgres"}, "explanation" => "needs doing"}
+
+      %{"result" => asked} = stateless(user, bench, "tools/call", name, %{"name" => name, "arguments" => args}) |> json_response(200)
+      assert asked["resultType"] == "input_required"
+      assert asked["inputRequests"]["approve"]["method"] == "elicitation/create"
+      assert is_binary(asked["requestState"])
+      approval = await_pending(bench)
+      assert approval.user_id == user.id
+
+      %{"result" => result} =
+        stateless(user, bench, "tools/call", name, %{
+          "name" => name,
+          "arguments" => args,
+          "requestState" => asked["requestState"],
+          "inputResponses" => %{"approve" => %{"action" => "accept", "content" => %{"approve" => true}}}
+        })
+        |> json_response(200)
+
+      refute result["isError"]
+      assert hd(result["content"])["text"] =~ "ran it"
+      assert Console.Repo.reload(approval).status == :approved
+    end
+
+    test "a declined input request denies the call" do
+      user = admin()
+      bench = insert(:workbench)
+      fun = http_tool(bench, :post, function: true)
+      reject(Req, :request, 1)
+      name = "http_function_call_#{fun.name}"
+      args = %{"input" => %{"query" => "postgres"}, "explanation" => "needs doing"}
+
+      %{"result" => asked} = stateless(user, bench, "tools/call", name, %{"name" => name, "arguments" => args}) |> json_response(200)
+
+      %{"result" => result} =
+        stateless(user, bench, "tools/call", name, %{
+          "name" => name,
+          "arguments" => args,
+          "requestState" => asked["requestState"],
+          "inputResponses" => %{"approve" => %{"action" => "decline"}}
+        })
+        |> json_response(200)
+
+      assert result["isError"]
+      assert hd(result["content"])["text"] =~ "denied"
+      assert Console.Repo.reload(await_decided(bench)).status == :denied
+    end
+
+    test "a retry without an answer asks again for the same approval" do
+      user = admin()
+      bench = insert(:workbench)
+      fun = http_tool(bench, :post, function: true)
+      name = "http_function_call_#{fun.name}"
+      args = %{"input" => %{"query" => "postgres"}, "explanation" => "needs doing"}
+
+      %{"result" => asked} = stateless(user, bench, "tools/call", name, %{"name" => name, "arguments" => args}) |> json_response(200)
+      approval = await_pending(bench)
+
+      %{"result" => again} =
+        stateless(user, bench, "tools/call", name, %{"name" => name, "arguments" => args, "requestState" => asked["requestState"]})
+        |> json_response(200)
+
+      assert again["resultType"] == "input_required"
+      assert again["inputRequests"]["approve"]["params"]["message"] =~ approval.id
+      assert Console.Repo.reload(approval).status == :pending
+    end
+
+    test "another user can't answer with someone else's state" do
+      user = admin()
+      other = admin()
+      bench = insert(:workbench)
+      fun = http_tool(bench, :post, function: true)
+      reject(Req, :request, 1)
+      name = "http_function_call_#{fun.name}"
+      args = %{"input" => %{"query" => "postgres"}, "explanation" => "needs doing"}
+
+      %{"result" => asked} = stateless(user, bench, "tools/call", name, %{"name" => name, "arguments" => args}) |> json_response(200)
+      approval = await_pending(bench)
+
+      %{"result" => result} =
+        stateless(other, bench, "tools/call", name, %{
+          "name" => name,
+          "arguments" => args,
+          "requestState" => asked["requestState"],
+          "inputResponses" => %{"approve" => %{"action" => "accept", "content" => %{"approve" => true}}}
+        })
+        |> json_response(200)
+
+      assert result["isError"]
+      assert Console.Repo.reload(approval).status == :pending
+    end
+  end
+
+  defp stateless(user, bench, method, name, params) do
+    meta = %{
+      "io.modelcontextprotocol/protocolVersion" => "2026-07-28",
+      "io.modelcontextprotocol/clientInfo" => %{"name" => "test-client", "version" => "1.0.0"},
+      "io.modelcontextprotocol/clientCapabilities" => @elicits
+    }
+
+    build_conn()
+    |> add_auth_headers(user)
+    |> mcp_headers()
+    |> put_req_header("mcp-protocol-version", "2026-07-28")
+    |> put_req_header("mcp-method", method)
+    |> then(fn conn -> if name, do: put_req_header(conn, "mcp-name", name), else: conn end)
+    |> post("/mcp/workbench/#{bench.id}", Jason.encode!(%{
+      "jsonrpc" => "2.0",
+      "id" => System.unique_integer([:positive]),
+      "method" => method,
+      "params" => Map.put(params, "_meta", meta)
+    }))
+  end
+
+  defp await_decided(bench) do
+    Console.Schema.WorkbenchMcpApproval.for_workbench(bench.id)
+    |> Console.Repo.one!()
+  end
+
   defp await_pending(bench, tries \\ 50) do
     Console.Schema.WorkbenchMcpApproval.for_workbench(bench.id)
     |> Console.Schema.WorkbenchMcpApproval.pending()

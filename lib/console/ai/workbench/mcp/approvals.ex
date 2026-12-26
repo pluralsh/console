@@ -163,6 +163,26 @@ defmodule Console.AI.Workbench.MCP.Approvals do
   defp reply_decision(%{"result" => %{"action" => "accept", "content" => %{"approve" => true}}}), do: :approved
   defp reply_decision(_), do: :denied
 
+  @doc """
+  Decides an approval from a stateless (2026-07-28) client's answer to the input request that asked for it, carried on
+  its retry of the call (an `ElicitResult`).  Only approvals raised for a stateless call, as `user`, count: never a
+  devbox's, nor one an MCP session asked for.  One decided meanwhile, on its page or by an earlier retry, is returned
+  as it is.  An accepted `approve: true` approves; anything else denies.
+  """
+  @spec input_reply(binary, map, User.t) :: {:ok, WorkbenchMcpApproval.t} | error
+  def input_reply(id, reply, %User{id: user_id} = user) do
+    case get(id) do
+      %WorkbenchMcpApproval{session_id: nil, instance_id: nil, mcp_session_id: nil, user_id: ^user_id, status: :pending} ->
+        decide(id, input_decision(reply), user)
+      %WorkbenchMcpApproval{session_id: nil, instance_id: nil, mcp_session_id: nil, user_id: ^user_id} = approval ->
+        {:ok, approval}
+      _ -> {:error, "not an approval this call asked for"}
+    end
+  end
+
+  defp input_decision(%{"action" => "accept", "content" => %{"approve" => true}}), do: :approved
+  defp input_decision(_), do: :denied
+
   @doc "Approves a pending approval as `user`."
   @spec approve(binary, User.t) :: {:ok, WorkbenchMcpApproval.t} | error
   def approve(id, %User{} = user), do: decide(id, :approved, user)
