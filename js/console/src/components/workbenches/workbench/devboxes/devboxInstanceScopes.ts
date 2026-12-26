@@ -109,8 +109,8 @@ export function useDevboxFavorites() {
 export type DevboxSwitcherGroupKey =
   | 'favorites'
   | 'running'
-  | 'suspended'
   | 'starting'
+  | 'suspended'
   | 'ended'
 
 type SwitcherInput = Pick<
@@ -132,12 +132,12 @@ const SWITCHER_STATUSES: {
   conditions: [DevboxInstanceCondition, ...DevboxInstanceCondition[]]
 }[] = [
   { key: 'running', label: 'Running', conditions: ['running', 'needsYou'] },
+  { key: 'starting', label: 'Starting', conditions: ['starting', 'resuming'] },
   {
     key: 'suspended',
     label: 'Suspended',
     conditions: ['suspended', 'snapshotting'],
   },
-  { key: 'starting', label: 'Starting', conditions: ['starting', 'resuming'] },
   {
     key: 'ended',
     label: 'Ended',
@@ -158,7 +158,7 @@ export function switcherRowShowsStatus(
 }
 
 // The instance switcher's groups: favorites on top, then the rest by status,
-// running first, then suspended. Within a group, what needs review leads,
+// running first, then starting, then suspended. Within a group, what needs review leads,
 // then the most recently active
 export function devboxSwitcherGroups<T extends SwitcherInput>(
   instances: T[],
