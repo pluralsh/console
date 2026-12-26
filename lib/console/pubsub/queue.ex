@@ -16,7 +16,7 @@ defmodule Console.PubSub.Queue do
 
   @default_max 5_000
 
-  def start_link(opts), do: GenStage.start_link(__MODULE__, opts, name: Keyword.fetch!(opts, :name))
+  def start_link(opts), do: GenStage.start_link(__MODULE__, opts, Console.idle_opts(name: Keyword.fetch!(opts, :name)))
 
   @doc "Queues `event` on the named queue, a no-op if it isn't running, and a drop if its mailbox is full"
   @spec push(atom, term) :: :ok
