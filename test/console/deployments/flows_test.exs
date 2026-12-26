@@ -57,6 +57,31 @@ defmodule Console.Deployments.FlowsTest do
       }, other)
     end
 
+    test "writers can only link workbenches they can read" do
+      user = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+      insert(:flow, name: "test", project: project)
+      hidden = insert(:workbench)
+      readable = insert(:workbench, read_bindings: [%{user_id: user.id}])
+
+      {:error, _} = Flows.upsert_flow(%{name: "test", flow_workbenches: [%{workbench_id: hidden.id}]}, user)
+      {:ok, flow} = Flows.upsert_flow(%{name: "test", flow_workbenches: [%{workbench_id: readable.id}]}, user)
+      assert [%{workbench_id: id}] = Console.Repo.preload(flow, :flow_workbenches, force: true).flow_workbenches
+      assert id == readable.id
+
+      {:error, _} = Flows.upsert_flow(%{name: "other", project_id: project.id, flow_workbenches: [%{workbench_id: hidden.id}]}, user)
+    end
+
+    test "a workbench linked by someone else doesn't block a writer's other edits" do
+      user = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+      flow = insert(:flow, name: "test", project: project)
+      hidden = insert(:workbench)
+      insert(:flow_workbench, flow: flow, workbench: hidden)
+
+      {:ok, _} = Flows.upsert_flow(%{name: "test", description: "edited", flow_workbenches: [%{workbench_id: hidden.id}]}, user)
+    end
+
     test "non-admins cannot upsert a flow" do
       {:error, _} = Flows.upsert_flow(%{name: "test"}, insert(:user))
     end

@@ -51,8 +51,9 @@ defmodule Console.Schema.PipelineGate do
     )
   end
 
+  @doc "the gates a cluster's agent runs: job gates did, but they're deprecated, so agents are handed none"
   def for_agent(query \\ __MODULE__) do
-    from(g in query, where: g.type == :job)
+    from(g in query, where: false)
   end
 
   def for_sentinel(query \\ __MODULE__, sentinel_id) do
@@ -90,6 +91,12 @@ defmodule Console.Schema.PipelineGate do
     |> foreign_key_constraint(:approver_id)
     |> validate_format(:name, ~r/[a-z0-9][ -a-z0-9]*[a-z0-9]/, message: "Gate names must be lowercase alphanumeric, or separated by spaces or hyphens")
     |> validate_required([:name, :state, :type])
+  end
+
+  @doc "a gate as configured on a pipeline edge, which can no longer be a job gate"
+  def edge_changeset(model, attrs \\ %{}) do
+    changeset(model, attrs)
+    |> validate_exclusion(:type, [:job], message: "job gates are deprecated, use a sentinel gate instead")
   end
 
   def update_changeset(model, attrs \\ %{}) do

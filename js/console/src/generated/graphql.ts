@@ -6521,7 +6521,7 @@ export type FluxHelmRepository = {
   status?: Maybe<HelmRepositoryStatus>;
 };
 
-/** spec for a job gate */
+/** spec for a job gate, deprecated along with JOB gates */
 export type GateJobAttributes = {
   annotations?: InputMaybe<Scalars['Json']['input']>;
   /** containers to run in this job; an empty list clears configured containers */
@@ -10110,9 +10110,9 @@ export type PipelineGateAttributes = {
   name: Scalars['String']['input'];
   /** the id of the sentinel this gate will execute */
   sentinelId?: InputMaybe<Scalars['ID']['input']>;
-  /** a specification for more complex gate types */
+  /** deprecated, it only configured JOB gates */
   spec?: InputMaybe<GateSpecAttributes>;
-  /** the type of gate this is */
+  /** the type of gate this is (JOB gates are deprecated and refused) */
   type: GateType;
 };
 

@@ -5,6 +5,7 @@ defmodule Console.Deployments.Flows do
   alias Console.Deployments.Settings
   alias Console.Schema.{
     Flow,
+    FlowWorkbench,
     User,
     McpServer,
     McpServerAssociation,
@@ -135,19 +136,43 @@ defmodule Console.Deployments.Flows do
     |> add_operation(:allow, fn _ ->
       allow(flow, user, :write)
     end)
-    |> add_operation(:update, fn %{allow: flow} ->
-      Repo.preload(flow, [:server_associations, :flow_workbenches, :write_bindings, :read_bindings])
-      |> Flow.changeset(attrs)
+    |> add_operation(:prev, fn %{allow: flow} ->
+      {:ok, Repo.preload(flow, [:server_associations, :flow_workbenches, :write_bindings, :read_bindings])}
+    end)
+    |> add_operation(:update, fn %{prev: flow} ->
+      Flow.changeset(flow, attrs)
       |> Repo.update()
     end)
-    |> add_operation(:authz, fn %{update: flow} -> post_validate(flow, user) end)
+    |> add_operation(:authz, fn %{update: flow, prev: prev} ->
+      post_validate(flow, user, Enum.map(prev.flow_workbenches, & &1.workbench_id))
+    end)
     |> execute(extract: :update)
     |> notify(:update, user)
   end
   def update_flow(attrs, id, %User{} = user) when is_binary(id),
     do: update_flow(attrs, get!(id), user)
 
-  defp post_validate(%Flow{} = flow, %User{} = user) do
+  defp post_validate(%Flow{} = flow, %User{} = user, prev_workbenches \\ []) do
+    with {:ok, flow} <- validate_servers(flow, user),
+      do: validate_workbenches(flow, user, prev_workbenches)
+  end
+
+  # linking a workbench lets the flow's users reach it, so it needs read access to every newly linked one
+  defp validate_workbenches(%Flow{} = flow, %User{} = user, prev) do
+    case Repo.preload(flow, [flow_workbenches: :workbench], force: true) do
+      %Flow{flow_workbenches: [_ | _] = links} ->
+        Enum.reject(links, & &1.workbench_id in prev)
+        |> Enum.reduce_while({:ok, flow}, fn %FlowWorkbench{workbench: workbench}, acc ->
+          case allow(workbench, user, :read) do
+            {:ok, _} -> {:cont, acc}
+            _ -> {:halt, {:error, "you cannot link workbench #{workbench.name} to this flow without access to it"}}
+          end
+        end)
+      _ -> {:ok, flow}
+    end
+  end
+
+  defp validate_servers(%Flow{} = flow, %User{} = user) do
     case Repo.preload(flow, [server_associations: [:server]]) do
       %Flow{server_associations: [_ | _] = assocs} ->
         Enum.reduce_while(assocs, {:ok, flow}, fn %McpServerAssociation{server: server}, acc ->

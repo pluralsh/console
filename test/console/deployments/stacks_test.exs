@@ -8,6 +8,59 @@ defmodule Console.Deployments.StacksTest do
   alias Console.Deployments.Git.Discovery
 
   describe "#create_stack/2" do
+    test "project writers can only create stacks on clusters they can write" do
+      user = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+      repo = insert(:git_repository)
+      cluster = insert(:cluster, write_bindings: [%{user_id: user.id}])
+      hidden = insert(:cluster)
+      attrs = fn cluster -> %{
+        name: "stack-#{cluster.id}",
+        type: :terraform,
+        repository_id: repo.id,
+        cluster_id: cluster.id,
+        project_id: project.id,
+        git: %{ref: "main", folder: "terraform"}
+      } end
+
+      {:error, _} = Stacks.create_stack(attrs.(hidden), user)
+      {:ok, _} = Stacks.create_stack(attrs.(cluster), user)
+    end
+
+    test "cluster writers can't create a stack in a project they can't write" do
+      user = insert(:user)
+      project = insert(:project)
+      repo = insert(:git_repository)
+      cluster = insert(:cluster, write_bindings: [%{user_id: user.id}])
+
+      {:error, _} = Stacks.create_stack(%{
+        name: "elsewhere",
+        type: :terraform,
+        repository_id: repo.id,
+        cluster_id: cluster.id,
+        project_id: project.id,
+        git: %{ref: "main", folder: "terraform"}
+      }, user)
+    end
+
+    test "a new stack's own write bindings don't let its creator create it" do
+      user = insert(:user)
+      project = insert(:project)
+      repo = insert(:git_repository)
+      cluster = insert(:cluster, write_bindings: [%{user_id: user.id}])
+
+      {:error, _} = Stacks.create_stack(%{
+        name: "self-granted",
+        type: :terraform,
+        repository_id: repo.id,
+        cluster_id: cluster.id,
+        project_id: project.id,
+        git: %{ref: "main", folder: "terraform"},
+        read_bindings: [],
+        write_bindings: [%{user_id: user.id}]
+      }, user)
+    end
+
     test "admins can create a stack" do
       cluster = insert(:cluster)
       repo = insert(:git_repository)
@@ -125,6 +178,19 @@ defmodule Console.Deployments.StacksTest do
   end
 
   describe "#update_stack/3" do
+    test "a stack can't be moved to a cluster its writer can't write" do
+      user = insert(:user)
+      repo = insert(:git_repository)
+      cluster = insert(:cluster, write_bindings: [%{user_id: user.id}])
+      hidden = insert(:cluster)
+      stack = insert(:stack, repository: repo, cluster: cluster, write_bindings: [%{user_id: user.id}])
+      attrs = fn cluster -> %{name: stack.name, type: :terraform, cluster_id: cluster.id, git: %{ref: "main", folder: "terraform"}} end
+
+      {:error, _} = Stacks.update_stack(attrs.(hidden), stack.id, user)
+      assert Console.Repo.reload!(stack).cluster_id == cluster.id
+      {:ok, _} = Stacks.update_stack(attrs.(cluster), stack.id, user)
+    end
+
     test "stack writers can update" do
       user = insert(:user)
       repo = insert(:git_repository)

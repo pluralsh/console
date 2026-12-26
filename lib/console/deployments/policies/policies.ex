@@ -89,6 +89,11 @@ defmodule Console.Deployments.Policies do
   def can?(user, %Ecto.Changeset{} = cs, action),
     do: can?(user, apply_changes(cs), action)
 
+  # a record being created can't grant its creator access to create it: its own bindings are cleared whatever ones
+  # it sets, so the check falls through to its parent
+  def can?(user, %{__meta__: %Ecto.Schema.Metadata{state: :built}, read_bindings: r, write_bindings: w} = resource, :create)
+      when r != [] or w != [] or (is_map_key(resource, :create_bindings) and resource.create_bindings != []),
+      do: can?(user, clear_bindings(resource), :create)
   def can?(user, %{read_bindings: r, write_bindings: w} = resource, :create) when r != [] and w != [],
       do: can?(user, Map.merge(resource, %{read_bindings: [], write_bindings: []}), :create)
 
@@ -266,7 +271,9 @@ defmodule Console.Deployments.Policies do
   def can?(%User{} = user, %Stack{} = stack, :create) do
     %{cluster: %Cluster{} = cluster} = Repo.preload(stack, [:cluster])
 
-    rbac(stack, user, :write) && can?(user, cluster, :write)
+    # rbac/3 answers :pass or an error tuple, both truthy, so the two checks must chain rather than `&&`
+    with :pass <- rbac(stack, user, :write),
+      do: can?(user, cluster, :write)
   end
 
   def can?(%User{} = user, %User{service_account: true} = sa, :assume), do: rbac(sa, user, :assume)
@@ -300,4 +307,8 @@ defmodule Console.Deployments.Policies do
   defp ordinary_thread_action(%User{id: uid}, %{user_id: uid}, :delete), do: :pass
   defp ordinary_thread_action(user, thread, :delete), do: can?(user, thread, :write)
 
+  defp clear_bindings(resource) do
+    Map.take(%{read_bindings: [], write_bindings: [], create_bindings: []}, Map.keys(resource))
+    |> then(&Map.merge(resource, &1))
+  end
 end

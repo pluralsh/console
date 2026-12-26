@@ -5262,7 +5262,7 @@ type FluxHelmRepository struct {
 	Status *HelmRepositoryStatus `json:"status,omitempty"`
 }
 
-// spec for a job gate
+// spec for a job gate, deprecated along with JOB gates
 type GateJobAttributes struct {
 	Namespace string `json:"namespace"`
 	// if you'd rather define the job spec via straight k8s yaml
@@ -8283,13 +8283,13 @@ type PipelineGate struct {
 type PipelineGateAttributes struct {
 	// the name of this gate
 	Name string `json:"name"`
-	// the type of gate this is
+	// the type of gate this is (JOB gates are deprecated and refused)
 	Type GateType `json:"type"`
 	// the handle of a cluster this gate will execute on
 	Cluster *string `json:"cluster,omitempty"`
 	// the id of the cluster this gate will execute on
 	ClusterID *string `json:"clusterId,omitempty"`
-	// a specification for more complex gate types
+	// deprecated, it only configured JOB gates
 	Spec *GateSpecAttributes `json:"spec,omitempty"`
 	// the id of the sentinel this gate will execute
 	SentinelID *string `json:"sentinelId,omitempty"`

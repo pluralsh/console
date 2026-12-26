@@ -4,6 +4,20 @@ defmodule Console.Deployments.GlobalTest do
   alias Console.Deployments.{Global, Services}
 
   describe "#create/3" do
+    test "you need write access to the service you make global" do
+      user = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+      hidden = insert(:service)
+      own = insert(:service, write_bindings: [%{user_id: user.id}])
+
+      {:error, _} = Global.create(%{name: "hidden", project_id: project.id}, hidden.id, user)
+      refute Console.Repo.get_by(Console.Schema.GlobalService, service_id: hidden.id)
+
+      {:ok, global} = Global.create(%{name: "own", project_id: project.id}, own.id, user)
+      {:error, _} = Global.update(%{service_id: hidden.id}, global.id, user)
+      {:ok, _} = Global.update(%{name: "renamed"}, global.id, user)
+    end
+
     test "it can create a new global service record" do
       user = admin_user()
       svc = insert(:service)
@@ -42,7 +56,7 @@ defmodule Console.Deployments.GlobalTest do
 
     test "project writers can create project-scoped global services" do
       user = insert(:user)
-      svc = insert(:service)
+      svc = insert(:service, write_bindings: [%{user_id: user.id}])
       project = insert(:project, write_bindings: [%{user_id: user.id}])
 
       {:ok, global} = Global.create(%{

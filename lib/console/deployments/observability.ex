@@ -190,6 +190,7 @@ defmodule Console.Deployments.Observability do
       |> Map.put(:user_id, user_id)
     )
     |> allow(user, :read)
+    |> when_ok(&validate_workbench(&1, nil, user))
     |> when_ok(:insert)
     |> notify(:create)
   end
@@ -202,8 +203,22 @@ defmodule Console.Deployments.Observability do
     Repo.get!(Monitor, id)
     |> Monitor.changeset(attrs)
     |> allow(user, :read)
+    |> when_ok(&validate_workbench(&1, &1.data.workbench_id, user))
     |> when_ok(:update)
     |> notify(:update)
+  end
+
+  # the monitor policy only falls back to the workbench without a service, but a tool-backed monitor queries through
+  # the workbench's tools either way, so linking one needs read access to it
+  defp validate_workbench(%Ecto.Changeset{} = cs, prev, user) do
+    case Ecto.Changeset.get_field(cs, :workbench_id) do
+      id when is_binary(id) and id != prev ->
+        case allow(Console.Deployments.Workbenches.get_workbench!(id), user, :read) do
+          {:ok, _} -> {:ok, cs}
+          _ -> {:error, "you cannot link a monitor to a workbench you don't have access to"}
+        end
+      _ -> {:ok, cs}
+    end
   end
 
   @doc """

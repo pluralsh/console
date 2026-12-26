@@ -104,6 +104,7 @@ defmodule Console.Deployments.Global do
       |> allow(user, :write)
       |> when_ok(:insert)
     end)
+    |> add_operation(:source, fn %{global: global} -> validate_source(global, nil, user) end)
     |> add_operation(:contexts, fn %{global: global} -> validate_contexts(Repo.preload(global, [:template]).template, [], user) end)
     |> add_operation(:conflicts, fn %{global: global} -> check_conflicts(global) end)
     |> add_operation(:rev, fn %{global: global} ->
@@ -117,6 +118,16 @@ defmodule Console.Deployments.Global do
   end
 
   def create(attrs, %User{} = user), do: create(attrs, nil, user)
+
+  # a global service copies its source service, configuration and secrets included, to every cluster it targets, so
+  # cloning one needs the write access reading those takes
+  defp validate_source(%GlobalService{service_id: id} = global, prev, user) when is_binary(id) and id != prev do
+    case allow(Services.get_service!(id), user, :write) do
+      {:ok, _} -> {:ok, global}
+      _ -> {:error, "you need write access to a service to make it global"}
+    end
+  end
+  defp validate_source(global, _, _), do: {:ok, global}
 
   @doc """
   Force syncs a global service to any target cluster
@@ -145,6 +156,7 @@ defmodule Console.Deployments.Global do
       |> Repo.update()
     end)
     |> add_operation(:moved, fn %{global: global} -> allow_moved(get!(global.id), user) end)
+    |> add_operation(:source, fn %{global: global, fetch: prev} -> validate_source(global, prev.service_id, user) end)
     |> add_operation(:contexts, fn %{global: global, fetch: prev} ->
       validate_contexts(Repo.preload(global, [:template]).template, template_contexts(prev.template), user)
     end)

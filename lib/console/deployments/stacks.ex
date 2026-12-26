@@ -164,6 +164,19 @@ defmodule Console.Deployments.Stacks do
     |> notify(:create, user)
   end
 
+  # a stack's runs execute on its cluster, so moving one there needs write access to the cluster, as creating it
+  # there does (see the stack :create policy)
+  defp validate_cluster(%Ecto.Changeset{} = cs, prev, user) do
+    case Ecto.Changeset.get_field(cs, :cluster_id) do
+      id when is_binary(id) and id != prev ->
+        case allow(Clusters.get_cluster!(id), user, :write) do
+          {:ok, _} -> {:ok, cs}
+          _ -> {:error, "you need write access to a cluster to run a stack on it"}
+        end
+      _ -> {:ok, cs}
+    end
+  end
+
   @doc """
   Updates an existing stack and creates a new run if a runnable change occurred
   """
@@ -178,6 +191,7 @@ defmodule Console.Deployments.Stacks do
         Stack.changeset(s, Stability.stabilize(attrs, s))
         |> Stack.update_changeset()
       end)
+      |> when_ok(&validate_cluster(&1, &1.data.cluster_id, user))
       |> when_ok(:update)
     end)
     |> add_operation(:run, fn

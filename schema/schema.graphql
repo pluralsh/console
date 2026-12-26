@@ -14642,7 +14642,7 @@ input PipelineGateAttributes {
   "the name of this gate"
   name: String!
 
-  "the type of gate this is"
+  "the type of gate this is (JOB gates are deprecated and refused)"
   type: GateType!
 
   "the handle of a cluster this gate will execute on"
@@ -14651,7 +14651,7 @@ input PipelineGateAttributes {
   "the id of the cluster this gate will execute on"
   clusterId: ID
 
-  "a specification for more complex gate types"
+  "deprecated, it only configured JOB gates"
   spec: GateSpecAttributes
 
   "the id of the sentinel this gate will execute"
@@ -14683,7 +14683,7 @@ input GateSpecAttributes {
   job: GateJobAttributes
 }
 
-"spec for a job gate"
+"spec for a job gate, deprecated along with JOB gates"
 input GateJobAttributes {
   namespace: String!
 
