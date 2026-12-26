@@ -72,6 +72,28 @@ defmodule Console.AI.Workbench.MCP.Server do
     end
   end
 
+  # the session's frame, for an edit tool call run outside the session's request slot (see EditCalls).  anubis serves
+  # this while a request is in flight, since it isn't one
+  @impl true
+  def handle_call(:workbench_frame, _from, frame), do: {:reply, {:ok, frame}, frame}
+  def handle_call(_, _from, frame), do: {:reply, {:error, :unknown_call}, frame}
+
+  @doc """
+  Whether `name` is an edit tool this session can call, which `ConsoleWeb.Plugs.WorkbenchMCP` runs outside the
+  session's request slot (see `Console.AI.Workbench.MCP.EditCalls`): it waits on a human, and then on the run.
+  """
+  @spec edit_call?(binary, Frame.t) :: boolean
+  def edit_call?(name, %Frame{assigns: assigns}) when is_binary(name) do
+    with :ok <- verify_binding(assigns),
+         :ok <- indexed(assigns),
+         {:ok, tool} <- fetch_tool(assigns, name) do
+      Edits.edit?(tool)
+    else
+      _ -> false
+    end
+  end
+  def edit_call?(_, _), do: false
+
   # a devbox thread can always be asked, through console's own interaction.  any other caller needs to elicit, and a
   # devbox without a thread can't be asked at all: its elicitation replies would come from the agent
   defp approvable?(%{session_id: sid}, _) when is_binary(sid), do: true
