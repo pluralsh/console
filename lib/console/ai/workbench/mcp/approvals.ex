@@ -173,7 +173,14 @@ defmodule Console.AI.Workbench.MCP.Approvals do
   def input_reply(id, reply, %User{id: user_id} = user) do
     case get(id) do
       %WorkbenchMcpApproval{session_id: nil, instance_id: nil, mcp_session_id: nil, user_id: ^user_id, status: :pending} ->
-        decide(id, input_decision(reply), user)
+        # decided under its lock: one decided between this read and the lock (on its page, or by a racing retry) is
+        # taken as it was decided, so this call still waits for its outcome
+        with {:error, _} = err <- decide(id, input_decision(reply), user) do
+          case get(id) do
+            %WorkbenchMcpApproval{status: status} = approval when status != :pending -> {:ok, approval}
+            _ -> err
+          end
+        end
       %WorkbenchMcpApproval{session_id: nil, instance_id: nil, mcp_session_id: nil, user_id: ^user_id} = approval ->
         {:ok, approval}
       _ -> {:error, "not an approval this call asked for"}
@@ -355,6 +362,9 @@ defmodule Console.AI.Workbench.MCP.Approvals do
     |> execute(extract: :claim)
     |> case do
       {:ok, {:claimed, approval}} -> outcome(approval)
+      # without a thread nothing else delivers it: a call taking it again (a stateless client retrying after it lost the
+      # first reply, or two retries racing) gets the outcome itself, it doesn't run anything twice
+      {:ok, {:taken, %WorkbenchMcpApproval{session_id: nil} = approval}} -> outcome(approval)
       {:ok, {:taken, approval}} -> {:pending, pending_message(approval)}
       {:error, err} -> {:error, inspect(err)}
     end
