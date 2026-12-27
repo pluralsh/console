@@ -7,14 +7,21 @@ import {
   TestTubeIcon,
   TicketIcon,
 } from '@pluralsh/design-system'
-import { SidebarItem } from 'components/utils/sidebar/SidebarItem'
+import { SidebarContext } from 'components/layout/Sidebar'
+import { runtimeToIcon } from 'components/settings/ai/agent-runtimes/AIAgentRuntimeIcon'
 import {
+  SIDEBAR_ICON_SIZE,
+  SIDEBAR_ITEM_SIZE,
+  SidebarItem,
+} from 'components/utils/sidebar/SidebarItem'
+import {
+  AgentRuntimeType,
   Delta,
   useWorkbenchJobCountsQuery,
   useWorkbenchQuery,
   WorkbenchJobStatus,
 } from 'generated/graphql'
-import { ReactNode, useMemo } from 'react'
+import { ReactNode, use, useMemo } from 'react'
 import { matchPath, useLocation } from 'react-router-dom'
 import {
   getWorkbenchAbsPath,
@@ -43,8 +50,10 @@ type NavItem = {
   badge?: boolean
 }
 
-// A workbench's pages, the sidebar's items in workbench mode.
+// The workbench being worked with, and its pages nested under it: the
+// sidebar's items under Workbenches in workbench mode.
 export function WorkbenchSidebarNav({ workbenchId }: { workbenchId: string }) {
+  const { isExpanded } = use(SidebarContext)
   const { pathname } = useLocation()
   const basePath = getWorkbenchAbsPath(workbenchId)
   // the current page's tab, if it's one of this workbench's
@@ -93,32 +102,106 @@ export function WorkbenchSidebarNav({ workbenchId }: { workbenchId: string }) {
     { label: 'Evals', icon: <TestTubeIcon />, tab: WORKBENCHES_EVALS_REL_PATH },
   ]
 
-  return (
-    <>
-      {items.map((item) => {
-        const active =
-          tab != null && (tab === item.tab || !!item.alsoTabs?.includes(tab))
+  const isItemActive = (item: NavItem) =>
+    tab != null && (tab === item.tab || !!item.alsoTabs?.includes(tab))
+  // the workbench's own row is current on its pages that aren't one of these
+  // (e.g. its settings)
+  const workbenchActive = tab != null && !items.some(isItemActive)
+  const name = workbench?.name ?? 'Workbench'
+  const RuntimeIcon =
+    runtimeToIcon[workbench?.agentRuntime?.type ?? AgentRuntimeType.Custom]
 
-        return (
-          <SidebarItem
-            key={item.label}
-            asLink
-            to={item.tab ? `${basePath}/${item.tab}` : basePath}
-            active={active}
-            aria-current={active ? 'page' : undefined}
-            expandedLabel={item.label}
-            tooltip={item.label}
-          >
-            <IconSC>
-              {item.icon}
-              {item.badge && <InProgressDotSC aria-label="in progress" />}
-            </IconSC>
-          </SidebarItem>
-        )
-      })}
-    </>
+  return (
+    <WorkbenchGroupSC
+      role="group"
+      aria-label={`Workbench ${name}`}
+      $isExpanded={isExpanded}
+    >
+      <SidebarItem
+        asLink
+        to={basePath}
+        active={workbenchActive}
+        aria-current={workbenchActive ? 'page' : undefined}
+        expandedLabel={name}
+        tooltip={name}
+        className="workbench-sidebar-heading"
+      >
+        <IconSC>
+          <RuntimeIcon
+            fullColor
+            size={14}
+          />
+        </IconSC>
+      </SidebarItem>
+      <WorkbenchPagesSC $isExpanded={isExpanded}>
+        {items.map((item) => {
+          const active = isItemActive(item)
+
+          return (
+            <SidebarItem
+              key={item.label}
+              asLink
+              to={item.tab ? `${basePath}/${item.tab}` : basePath}
+              active={active}
+              aria-current={active ? 'page' : undefined}
+              expandedLabel={item.label}
+              tooltip={item.label}
+            >
+              <IconSC>
+                {item.icon}
+                {item.badge && <InProgressDotSC aria-label="in progress" />}
+              </IconSC>
+            </SidebarItem>
+          )
+        })}
+      </WorkbenchPagesSC>
+    </WorkbenchGroupSC>
   )
 }
+
+// how far the workbench sits in from Workbenches, its parent
+const WORKBENCH_INDENT = '0.75rem'
+
+// Expanded, the workbench is indented under Workbenches and its pages further
+// under it, along a guide line from its icon. Collapsed, where there's no room
+// to indent, a hairline box holds the workbench and its pages together.
+const WorkbenchGroupSC = styled.div<{ $isExpanded: boolean }>(
+  ({ theme, $isExpanded }) => ({
+    display: 'flex',
+    flexDirection: 'column',
+    flexShrink: 0,
+    gap: theme.spacing.xxxsmall,
+    ...($isExpanded
+      ? { alignSelf: 'stretch', marginLeft: WORKBENCH_INDENT }
+      : {
+          alignSelf: 'center',
+          alignItems: 'center',
+          border: theme.borders.hairline,
+          borderRadius: theme.borderRadiuses.large,
+          padding: theme.spacing.xxxsmall,
+        }),
+    '.workbench-sidebar-heading': {
+      color: theme.colors.text,
+      fontWeight: 600,
+    },
+  })
+)
+
+const WorkbenchPagesSC = styled.div<{ $isExpanded: boolean }>(
+  ({ theme, $isExpanded }) => ({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: theme.spacing.xxxsmall,
+    ...($isExpanded
+      ? {
+          // the guide line runs down from the middle of the workbench's icon
+          borderLeft: theme.borders.hairline,
+          marginLeft: `calc(${theme.spacing.small} + ${SIDEBAR_ICON_SIZE} / 2)`,
+          paddingLeft: theme.spacing.xxsmall,
+        }
+      : { alignItems: 'center', width: SIDEBAR_ITEM_SIZE }),
+  })
+)
 
 // reads the status counts rather than a page of jobs, so this poll never
 // overwrites the paginated jobs list in the cache

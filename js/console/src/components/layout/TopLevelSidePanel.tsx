@@ -13,12 +13,8 @@ import {
   WebhookSetupGuidePanelContent,
   WebhookSetupGuidePanelProvider,
 } from 'components/workbenches/workbench/webhooks/WebhookSetupGuidePanel'
-import { ReactNode, use } from 'react'
-import {
-  SIDEBAR_EXPANDED_WIDTH,
-  SIDEBAR_WIDTH,
-  SidebarContext,
-} from './Sidebar'
+import { ReactNode } from 'react'
+import { useSidebarWidth } from './Sidebar'
 import styled from 'styled-components'
 import {
   SidePanel,
@@ -41,8 +37,7 @@ const SIDE_PANEL_WIDTH_TRANSITION = '0.3s ease-in-out'
 
 export function TopLevelSidePanel() {
   const { sidePanel, widthOverride } = useTopLevelSidePanel()
-  const { isExpanded } = use(SidebarContext)
-  const sidebarWidth = isExpanded ? SIDEBAR_EXPANDED_WIDTH : SIDEBAR_WIDTH
+  const { width: sidebarWidth } = useSidebarWidth()
   const { calculatedPanelWidth, dragHandleProps, isDragging } =
     useResizablePane(
       widthOverride?.minWidth ?? DEFAULT_MIN_WIDTH,

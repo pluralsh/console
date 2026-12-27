@@ -22,11 +22,18 @@ import {
   Dispatch,
   ReactElement,
   ReactNode,
+  Fragment,
+  KeyboardEvent,
+  PointerEvent,
   SetStateAction,
   use,
   useCallback,
+  useEffect,
   useMemo,
+  useRef,
+  useState,
 } from 'react'
+import { clamp, omit } from 'lodash'
 import { useLocation } from 'react-router-dom'
 import styled from 'styled-components'
 
@@ -66,8 +73,22 @@ import { ProfileMenu } from './ProfileMenu.tsx'
 import { StacksNavIcon } from 'components/awaiting-review/StacksNavIcon'
 
 export const SIDEBAR_WIDTH = '4rem'
-// wide enough for a workbench's nested pages (e.g. Work items with its +/-)
-export const SIDEBAR_EXPANDED_WIDTH = '12.5rem'
+export const SIDEBAR_COLLAPSED_WIDTH_PX = 64
+// the expanded sidebar's width is the user's, dragged between these; the
+// default is wide enough for a workbench's nested pages (e.g. Work items)
+export const SIDEBAR_DEFAULT_EXPANDED_WIDTH_PX = 224
+export const SIDEBAR_MIN_EXPANDED_WIDTH_PX = 160
+export const SIDEBAR_MAX_EXPANDED_WIDTH_PX = 400
+// dragged narrower than this, the sidebar collapses (and wider, expands)
+const SIDEBAR_COLLAPSE_AT_PX =
+  (SIDEBAR_COLLAPSED_WIDTH_PX + SIDEBAR_MIN_EXPANDED_WIDTH_PX) / 2
+
+const clampExpandedWidth = (width: number) =>
+  clamp(
+    Number.isFinite(width) ? width : SIDEBAR_DEFAULT_EXPANDED_WIDTH_PX,
+    SIDEBAR_MIN_EXPANDED_WIDTH_PX,
+    SIDEBAR_MAX_EXPANDED_WIDTH_PX
+  )
 
 type MenuItem = {
   text: string
@@ -89,10 +110,25 @@ export const SidebarContext = createContext<SidebarContextT>({
   isExpanded: false,
   setIsExpanded: () => {},
 })
-// The app's two modes. On a workbench the sidebar holds that workbench's pages
-// (workbench mode); elsewhere, the infra pages (infra mode). Pages that belong to
-// both (the workbenches list, settings, your profile) keep the mode the user came
-// from, so opening the workbenches list from a workbench doesn't leave it.
+
+type SidebarWidthContextT = {
+  // the sidebar's current width, collapsed or not
+  width: number
+  // the width it has when expanded
+  expandedWidth: number
+  setExpandedWidth: (width: number) => void
+}
+export const SidebarWidthContext = createContext<SidebarWidthContextT>({
+  width: SIDEBAR_COLLAPSED_WIDTH_PX,
+  expandedWidth: SIDEBAR_DEFAULT_EXPANDED_WIDTH_PX,
+  setExpandedWidth: () => {},
+})
+export const useSidebarWidth = () => use(SidebarWidthContext)
+// The app's two modes. On a workbench the sidebar nests that workbench's pages
+// under Workbenches (workbench mode); elsewhere, it doesn't (infra mode). Pages
+// that belong to both (the workbenches list, settings, your profile) keep the
+// mode the user came from, so opening the workbenches list from a workbench
+// doesn't leave it.
 export type SidebarMode =
   | { mode: 'infra'; workbenchId?: never }
   | { mode: 'workbench'; workbenchId: string }
@@ -114,24 +150,76 @@ export function sidebarModeForPath(pathname: string): SidebarMode | null {
   return INFRA_MODE
 }
 
+const sameMode = (a: SidebarMode, b: SidebarMode) =>
+  a.mode === b.mode && a.workbenchId === b.workbenchId
+
+// The mode each history entry was shown in, by its location key, so going back
+// or forward to a shared page shows the mode it had rather than the one the
+// user is leaving. Kept for the tab's session, as browser history is.
+const MODE_HISTORY_STORAGE_KEY = 'plural-sidebar-mode-history'
+const MODE_HISTORY_LIMIT = 200
+// the key of an entry the router didn't create (a typed URL or a fresh tab),
+// which every such load in the tab shares
+const INITIAL_LOCATION_KEY = 'default'
+
+type ModeHistory = Record<string, SidebarMode>
+
+function readModeHistory(): ModeHistory {
+  try {
+    const parsed = JSON.parse(
+      sessionStorage.getItem(MODE_HISTORY_STORAGE_KEY) ?? '{}'
+    )
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function writeModeHistory(history: ModeHistory) {
+  // object keys keep their insertion order, so the oldest go first
+  const keys = Object.keys(history)
+  const kept = Object.fromEntries(
+    keys
+      .slice(Math.max(0, keys.length - MODE_HISTORY_LIMIT))
+      .map((key) => [key, history[key]])
+  )
+  try {
+    sessionStorage.setItem(MODE_HISTORY_STORAGE_KEY, JSON.stringify(kept))
+  } catch {
+    // storage full or unavailable: back and forward fall back to the last mode
+  }
+}
+
 export const SidebarModeContext = createContext<SidebarMode>(INFRA_MODE)
 
-export function SidebarProvider({ children }: { children: ReactNode }) {
-  const { pathname } = useLocation()
-  const [storedMode, setStoredMode] = usePersistedState<SidebarMode>(
+function useHistorySidebarMode(): SidebarMode {
+  const { pathname, key } = useLocation()
+  // the last mode shown, for shared pages newly navigated to (and new tabs)
+  const [lastMode, setLastMode] = usePersistedState<SidebarMode>(
     'sidebar-mode',
     INFRA_MODE
   )
-  const pathMode = sidebarModeForPath(pathname)
-  const mode = pathMode ?? storedMode
-  // remembered as it changes (during render, rather than in an effect), for
-  // the shared pages and the next visit
-  if (
-    pathMode &&
-    (pathMode.mode !== storedMode.mode ||
-      pathMode.workbenchId !== storedMode.workbenchId)
-  )
-    setStoredMode(pathMode)
+  const [modeHistory, setModeHistory] = useState<ModeHistory>(() => {
+    // a fresh load's entry shares its key with every other in the tab, so
+    // what's stored for it may be another page's
+    return omit(readModeHistory(), INITIAL_LOCATION_KEY)
+  })
+
+  const mode = sidebarModeForPath(pathname) ?? modeHistory[key] ?? lastMode
+
+  // remembered as it changes (during render, rather than in an effect)
+  if (!modeHistory[key] || !sameMode(modeHistory[key], mode))
+    // moved to the end, as the newest
+    setModeHistory({ ...omit(modeHistory, key), [key]: mode })
+  if (!sameMode(lastMode, mode)) setLastMode(mode)
+
+  useEffect(() => writeModeHistory(modeHistory), [modeHistory])
+
+  return mode
+}
+
+export function SidebarProvider({ children }: { children: ReactNode }) {
+  const mode = useHistorySidebarMode()
 
   const [isExpanded, setIsExpanded] = usePersistedState<boolean>(
     'sidebar-expanded',
@@ -141,9 +229,29 @@ export function SidebarProvider({ children }: { children: ReactNode }) {
     () => ({ isExpanded, setIsExpanded }),
     [isExpanded, setIsExpanded]
   )
+
+  const [storedExpandedWidth, setStoredExpandedWidth] =
+    usePersistedState<number>(
+      'sidebar-width',
+      SIDEBAR_DEFAULT_EXPANDED_WIDTH_PX,
+      300
+    )
+  const expandedWidth = clampExpandedWidth(storedExpandedWidth)
+  const widthCtx = useMemo(
+    () => ({
+      width: isExpanded ? expandedWidth : SIDEBAR_COLLAPSED_WIDTH_PX,
+      expandedWidth,
+      setExpandedWidth: (width: number) =>
+        setStoredExpandedWidth(clampExpandedWidth(width)),
+    }),
+    [isExpanded, expandedWidth, setStoredExpandedWidth]
+  )
+
   return (
     <SidebarModeContext value={mode}>
-      <SidebarContext value={ctx}>{children}</SidebarContext>
+      <SidebarContext value={ctx}>
+        <SidebarWidthContext value={widthCtx}>{children}</SidebarWidthContext>
+      </SidebarContext>
     </SidebarModeContext>
   )
 }
@@ -278,6 +386,8 @@ function isActiveMenuItem(
 
 export function Sidebar() {
   const { isExpanded, setIsExpanded } = use(SidebarContext)
+  const { width } = useSidebarWidth()
+  const [isResizing, setIsResizing] = useState(false)
   const sidebarMode = useSidebarMode()
   const { me, configuration, personaConfiguration } = useLogin()
   const { featureFlags } = use(FeatureFlagContext)
@@ -312,18 +422,13 @@ export function Sidebar() {
 
   if (!me) return null
 
-  // workbench mode keeps only the home logo, Workbenches and Settings, and
-  // puts the workbench's pages between them
-  const shown =
-    sidebarMode.mode === 'workbench'
-      ? menuItems.filter(
-          (item) => item.path === '/' || item.path === WORKBENCHES_ABS_PATH
-        )
-      : menuItems
-  const settings =
-    sidebarMode.mode === 'workbench'
-      ? menuItems.find((item) => item.path === SETTINGS_ABS_PATH)
-      : undefined
+  // a workbench's pages nest under Workbenches (or the home logo, for personas
+  // without it), pushing the items below them down
+  const nestUnderPath = menuItems.some(
+    (item) => item.path === WORKBENCHES_ABS_PATH
+  )
+    ? WORKBENCHES_ABS_PATH
+    : '/'
 
   const renderItem = (item: MenuItem) =>
     item.path === '/' && updateAvailable ? (
@@ -356,17 +461,24 @@ export function Sidebar() {
     )
 
   return (
-    <SidebarSC $isExpanded={isExpanded}>
+    <SidebarSC
+      $isResizing={isResizing}
+      style={{ '--sidebar-width': `${width}px` }}
+    >
       <SidebarSection
         flex={1}
         minHeight={0}
       >
         <SidebarNavItemsSC>
-          {shown.map(renderItem)}
-          {sidebarMode.mode === 'workbench' && (
-            <WorkbenchSidebarNav workbenchId={sidebarMode.workbenchId} />
-          )}
-          {settings && renderItem(settings)}
+          {menuItems.map((item) => (
+            <Fragment key={item.path}>
+              {renderItem(item)}
+              {item.path === nestUnderPath &&
+                sidebarMode.mode === 'workbench' && (
+                  <WorkbenchSidebarNav workbenchId={sidebarMode.workbenchId} />
+                )}
+            </Fragment>
+          ))}
         </SidebarNavItemsSC>
         <Flex flex={1} />
         <HelpLauncher />
@@ -404,9 +516,114 @@ export function Sidebar() {
           </ToggleSidebarButtonSC>
         </WrapWithIf>
       </div>
+      <SidebarResizeHandle onResizingChange={setIsResizing} />
     </SidebarSC>
   )
 }
+
+const RESIZE_KEYBOARD_STEP_PX = 16
+
+// Drags the sidebar's right edge: wider or narrower within its expanded range,
+// and past its collapse point to collapse or expand it. Arrow keys step it, and
+// double-clicking resets it.
+function SidebarResizeHandle({
+  onResizingChange,
+}: {
+  onResizingChange: (isResizing: boolean) => void
+}) {
+  const { isExpanded, setIsExpanded } = use(SidebarContext)
+  const { width, expandedWidth, setExpandedWidth } = useSidebarWidth()
+  const dragStart = useRef<{ x: number; width: number } | null>(null)
+
+  const resizeTo = (newWidth: number) => {
+    if (newWidth < SIDEBAR_COLLAPSE_AT_PX) {
+      if (isExpanded) setIsExpanded(false)
+      return
+    }
+    if (!isExpanded) setIsExpanded(true)
+    setExpandedWidth(newWidth)
+  }
+
+  const endDrag = (e: PointerEvent) => {
+    if (!dragStart.current) return
+    dragStart.current = null
+    onResizingChange(false)
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId))
+      e.currentTarget.releasePointerCapture(e.pointerId)
+  }
+
+  return (
+    <SidebarResizeHandleSC
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize sidebar"
+      aria-valuemin={SIDEBAR_COLLAPSED_WIDTH_PX}
+      aria-valuemax={SIDEBAR_MAX_EXPANDED_WIDTH_PX}
+      aria-valuenow={width}
+      tabIndex={0}
+      onPointerDown={(e: PointerEvent) => {
+        if (e.button !== 0) return
+        e.preventDefault()
+        dragStart.current = { x: e.clientX, width }
+        onResizingChange(true)
+        e.currentTarget.setPointerCapture?.(e.pointerId)
+      }}
+      onPointerMove={(e: PointerEvent) => {
+        if (dragStart.current)
+          resizeTo(dragStart.current.width + e.clientX - dragStart.current.x)
+      }}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      onLostPointerCapture={endDrag}
+      onDoubleClick={() => {
+        setIsExpanded(true)
+        setExpandedWidth(SIDEBAR_DEFAULT_EXPANDED_WIDTH_PX)
+      }}
+      onKeyDown={(e: KeyboardEvent) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+        e.preventDefault()
+        e.stopPropagation()
+        const step =
+          e.key === 'ArrowRight'
+            ? RESIZE_KEYBOARD_STEP_PX
+            : -RESIZE_KEYBOARD_STEP_PX
+        // stepping narrower than the narrowest expanded width collapses it
+        if (isExpanded && expandedWidth + step < SIDEBAR_MIN_EXPANDED_WIDTH_PX)
+          setIsExpanded(false)
+        else if (!isExpanded && step > 0) setIsExpanded(true)
+        else if (isExpanded) setExpandedWidth(expandedWidth + step)
+      }}
+    />
+  )
+}
+
+const RESIZE_HANDLE_WIDTH_PX = 8
+
+// straddles the sidebar's border, showing a line in the accent color as it's
+// hovered or dragged
+const SidebarResizeHandleSC = styled.div(({ theme }) => ({
+  position: 'absolute',
+  top: 0,
+  right: -RESIZE_HANDLE_WIDTH_PX / 2,
+  width: RESIZE_HANDLE_WIDTH_PX,
+  height: '100%',
+  zIndex: 1,
+  cursor: 'ew-resize',
+  touchAction: 'none',
+  display: 'flex',
+  justifyContent: 'center',
+  '&::before': {
+    content: '""',
+    width: 2,
+    height: '100%',
+    background: 'transparent',
+    transition: 'background 0.1s ease-in-out',
+  },
+  '&:hover::before, &:active::before, &:focus-visible::before': {
+    background: theme.colors['border-primary'],
+  },
+  '&:focus-visible': { outline: 'none' },
+}))
 
 function ConsoleVersion({ version }: { version: string }) {
   const { isExpanded } = use(SidebarContext)
@@ -525,19 +742,22 @@ const SidebarNavItemsSC = styled.div(({ theme }) => ({
   scrollbarWidth: 'none',
 }))
 
+// its width is a variable (see `SidebarWidthContext`) so dragging it doesn't
+// generate a class per pixel
 const SidebarSC = styled.div<{
-  $isExpanded: boolean
-}>(({ theme, $isExpanded }) => ({
+  $isResizing: boolean
+}>(({ theme, $isResizing }) => ({
   position: 'relative',
   display: 'flex',
   flexDirection: 'column',
   flexShrink: 0,
   justifyContent: 'flex-start',
   height: '100%',
-  transition: 'width 0.2s ease-in-out',
-  width: $isExpanded ? SIDEBAR_EXPANDED_WIDTH : SIDEBAR_WIDTH,
-  minWidth: $isExpanded ? SIDEBAR_EXPANDED_WIDTH : SIDEBAR_WIDTH,
-  maxWidth: $isExpanded ? SIDEBAR_EXPANDED_WIDTH : SIDEBAR_WIDTH,
+  // following the pointer as it's dragged
+  transition: $isResizing ? 'none' : 'width 0.2s ease-in-out',
+  width: 'var(--sidebar-width)',
+  minWidth: 'var(--sidebar-width)',
+  maxWidth: 'var(--sidebar-width)',
   backgroundColor: theme.colors['fill-accent'],
   borderRight: theme.borders.hairline,
 }))
