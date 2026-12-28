@@ -253,7 +253,7 @@ export function DevboxThreadList({
         <ThreadRow
           thread={thread}
           expander={
-            hasSubagents && (
+            hasSubagents ? (
               <ExpanderSC
                 type="button"
                 aria-expanded={showSubagents}
@@ -270,7 +270,7 @@ export function DevboxThreadList({
                   aria-hidden
                 />
               </ExpanderSC>
-            )
+            ) : undefined
           }
           state={stateOf(thread)}
           selected={thread.id === selectedThreadId}
@@ -528,7 +528,8 @@ export function ThreadRow({
       )}
       {!nested && (
         <EndSlotSC>
-          {expander ??
+          {/* || not ??: a falsy expander (eg `false`) still yields the menu */}
+          {expander ||
             (actions && (
               <ActionsSC className="thread-actions">{actions}</ActionsSC>
             ))}
