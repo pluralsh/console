@@ -1,7 +1,6 @@
 import {
   Button,
   Chip,
-  CloseIcon,
   EditIcon,
   Flex,
   GitForkIcon,
@@ -37,7 +36,6 @@ import {
   DevboxPullRequestFragment,
   DevboxThreadFragment,
   DevboxThreadStage,
-  useCloseDevboxThreadMutation,
   useDeleteDevboxThreadMutation,
   useDevboxImportableSessionsQuery,
   useForkDevboxThreadMutation,
@@ -113,7 +111,6 @@ const needsAttention = (state: DevboxThreadState) =>
 const ACTION_LABELS: Record<DevboxThreadAction, string> = {
   rename: 'Rename',
   fork: 'Fork',
-  close: 'Close',
   resume: 'Resume',
   delete: 'Delete',
 }
@@ -121,7 +118,6 @@ const ACTION_LABELS: Record<DevboxThreadAction, string> = {
 const ACTION_ICONS: Record<DevboxThreadAction, ReactNode> = {
   rename: <EditIcon size={ICON_FRAME_ICON_SIZE.small} />,
   fork: <GitForkIcon size={ICON_FRAME_ICON_SIZE.small} />,
-  close: <CloseIcon size={ICON_FRAME_ICON_SIZE.small} />,
   resume: <PlayFilledIcon size={ICON_FRAME_ICON_SIZE.small} />,
   delete: (
     <TrashCanIcon
@@ -203,7 +199,6 @@ export function DevboxThreadList({
     }
 
   const [fork] = useForkDevboxThreadMutation()
-  const [close] = useCloseDevboxThreadMutation()
   const [resume] = useResumeDevboxThreadMutation()
   const [del, delState] = useDeleteDevboxThreadMutation()
 
@@ -222,8 +217,6 @@ export function DevboxThreadList({
             d.forkDevboxThread?.id && onSelect(d.forkDevboxThread.id),
           onError,
         })
-      case 'close':
-        return close({ variables, onError })
       case 'resume':
         return resume({ variables, onError })
     }
