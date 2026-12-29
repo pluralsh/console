@@ -123,6 +123,9 @@ type Instance struct {
 	// op serializes lifecycle operations (provision, suspend, resume, snapshot, cancel).
 	op sync.Mutex
 
+	// saving orders writes of the record (see Gateway.save). Taken before mu.
+	saving sync.Mutex
+
 	mu       sync.Mutex
 	rec      Record
 	req      *devboxv1.CreateInstanceRequest
@@ -219,12 +222,11 @@ func (i *Instance) request() *devboxv1.CreateInstanceRequest {
 	return proto.Clone(i.req).(*devboxv1.CreateInstanceRequest)
 }
 
-func (i *Instance) updateRequest(fn func(*devboxv1.CreateInstanceRequest)) Record {
+func (i *Instance) updateRequest(fn func(*devboxv1.CreateInstanceRequest)) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	fn(i.req)
 	i.rec.setRequest(i.req)
-	return i.rec
 }
 
 // inUse reports whether the instance is running and its daemon hasn't reported it idle.

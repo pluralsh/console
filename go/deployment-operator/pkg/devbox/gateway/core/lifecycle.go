@@ -97,7 +97,7 @@ func (g *Gateway) create(ctx context.Context, req *devboxv1.CreateInstanceReques
 	if cur := g.add(inst); cur != inst {
 		return g.createResponse(cur), nil
 	}
-	if err := g.persist(ctx, &rec); err != nil {
+	if err := g.save(ctx, inst); err != nil {
 		g.remove(inst)
 		return nil, errRecord(err)
 	}
@@ -634,12 +634,11 @@ func (g *Gateway) markCeilingDue(ctx context.Context, inst *Instance) {
 	inst.mu.Lock()
 	due := inst.rec.CeilingDue
 	inst.rec.CeilingDue = true
-	rec := inst.rec
 	inst.mu.Unlock()
 	if due {
 		return
 	}
-	if err := g.persist(ctx, &rec); err != nil {
+	if err := g.save(ctx, inst); err != nil {
 		g.log.Error(err, "persisting instance record", "instance", inst.ID)
 	}
 }
@@ -837,10 +836,9 @@ func (g *Gateway) retarget(ctx context.Context, inst *Instance, to revisionTarge
 		// Back where it last started: nothing is pending.
 		rec.Rebase = nil
 	}
-	after := *rec
 	inst.mu.Unlock()
 
-	if err := g.persist(ctx, &after); err != nil {
+	if err := g.save(ctx, inst); err != nil {
 		inst.mu.Lock()
 		inst.rec = before
 		inst.mu.Unlock()
@@ -857,7 +855,7 @@ func (g *Gateway) retarget(ctx context.Context, inst *Instance, to revisionTarge
 		before.IndexReset = before.IndexReset || inst.rec.IndexReset
 		inst.rec = before
 		inst.mu.Unlock()
-		if perr := g.persist(ctx, &before); perr != nil {
+		if perr := g.save(ctx, inst); perr != nil {
 			g.log.Error(perr, "persisting instance record", "instance", inst.ID)
 		}
 		return fmt.Errorf("moving actor %s to template %s: %w", ref, to.template, err)
@@ -950,9 +948,8 @@ func (g *Gateway) rollbackRebase(ctx context.Context, inst *Instance, cause erro
 		r.SkipRevision = intent.ToRevision
 	}
 	r.failRebase(intent.ToRevision, cause.Error())
-	after := *r
 	inst.mu.Unlock()
-	if err := g.persist(ctx, &after); err != nil {
+	if err := g.save(ctx, inst); err != nil {
 		g.log.Error(err, "persisting instance record", "instance", inst.ID)
 	}
 	return true
@@ -1527,9 +1524,8 @@ func (g *Gateway) adoptRebase(ctx context.Context, inst *Instance, a *ateapi.Act
 		r.RebaseState = devboxv1.RebaseState_REBASE_STATE_FAILED.String()
 		r.RebaseMessage = "the gateway restarted before the instance was moved"
 	}
-	after := *r
 	inst.mu.Unlock()
-	if err := g.persist(ctx, &after); err != nil {
+	if err := g.save(ctx, inst); err != nil {
 		g.log.Error(err, "persisting instance record", "instance", inst.ID)
 	}
 }

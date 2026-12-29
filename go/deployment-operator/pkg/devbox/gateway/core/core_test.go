@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -983,6 +984,41 @@ func TestAnIgnoredCeilingRequestIsEnforcedLater(t *testing.T) {
 	}
 	if rec := inst.record(); rec.CeilingDue || !rec.AwakeSince.After(started) {
 		t.Fatalf("a new run kept the last one's: due %v, awake since %s", rec.CeilingDue, rec.AwakeSince)
+	}
+}
+
+// slowRecords holds up its first write until release is closed.
+type slowRecords struct {
+	Records
+	writes           atomic.Int32
+	started, release chan struct{}
+}
+
+func (s *slowRecords) Put(ctx context.Context, rec *Record) error {
+	if s.writes.Add(1) == 1 {
+		close(s.started)
+		<-s.release
+	}
+	return s.Records.Put(ctx, rec)
+}
+
+// The update loop reports records without the operation lock, so its write can overlap any other.
+func TestOverlappingRecordWritesKeepTheLatest(t *testing.T) {
+	h := newHarness(t, nil)
+	inst := h.running("inst-1")
+	slow := &slowRecords{Records: h.g.deps.Records, started: make(chan struct{}), release: make(chan struct{})}
+	h.g.deps.Records = slow
+
+	var wg sync.WaitGroup
+	wg.Go(func() { h.g.reportRecord(context.Background(), inst) })
+	<-slow.started
+	wg.Go(func() { h.g.markCeilingDue(context.Background(), inst) })
+	h.eventually("the request recorded", func() bool { return inst.record().CeilingDue })
+	time.Sleep(50 * time.Millisecond) // long enough to write, were it not waiting its turn
+	close(slow.release)
+	wg.Wait()
+	if rec, err := h.g.loadRecord(context.Background(), "inst-1"); err != nil || !rec.CeilingDue {
+		t.Fatalf("an older copy of the record overwrote the request: %+v, %v", rec, err)
 	}
 }
 
