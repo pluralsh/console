@@ -250,14 +250,15 @@ defmodule Console do
   defp maybe_merge(%{} = orig, %{} = val), do: Map.merge(val, orig)
   defp maybe_merge(orig, _), do: orig
 
-  def ls_r(path \\ ".") do
+  @doc "Recursively lists the files under a path, `descend?` decides whether a directory found in it is entered"
+  def ls_r(path \\ ".", descend? \\ fn _ -> true end) do
     cond do
       File.regular?(path) -> [path]
       File.dir?(path) ->
         File.ls!(path)
         |> Enum.map(&Path.join(path, &1))
-        |> Enum.map(&ls_r/1)
-        |> Enum.concat()
+        |> Enum.filter(&!File.dir?(&1) || descend?.(&1))
+        |> Enum.flat_map(&ls_r(&1, descend?))
       true -> []
     end
   end
