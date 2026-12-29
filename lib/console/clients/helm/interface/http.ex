@@ -1,5 +1,6 @@
 defmodule Console.Helm.Interface.HTTP do
   alias Console.Schema.{HelmRepository, OCIAuth}
+  alias Console.Utils.RegistryGuard
 
   @type t :: %__MODULE__{client: Req.Client.t, repo: HelmRepository.t}
 
@@ -11,6 +12,7 @@ defmodule Console.Helm.Interface.HTTP do
 
   def build(%HelmRepository{url: url} = repo) do
     Req.new(base_url: url, decode_body: false)
+    |> RegistryGuard.attach()
     |> add_auth(repo)
   end
 
@@ -91,8 +93,8 @@ defimpl Console.Helm.Interface, for: Console.Helm.Interface.HTTP do
   end
 
   defp handle_download({:ok, %Req.Response{status: status}} = resp) when status in 200..299, do: resp
-  defp handle_download({:ok, %Req.Response{status: status, body: body}}),
-    do: {:error, "helm chart download failed status=#{status}: #{inspect(body)}"}
+  defp handle_download({:ok, %Req.Response{status: status}}),
+    do: {:error, "helm chart download failed status=#{status}"}
   defp handle_download(err), do: err
 
   defp check_url(["oci://" <> _ = url | _]), do: {:error, "invalid oci helm url: #{url}"}

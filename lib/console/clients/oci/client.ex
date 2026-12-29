@@ -1,6 +1,6 @@
 defmodule Console.OCI.Client do
   alias Console.OCI.{Tags, Manifest, Repositories}
-  alias Console.Utils.HTTP
+  alias Console.Utils.{HTTP, RegistryGuard}
   require Logger
 
   @manifest_types Enum.join(
@@ -188,6 +188,7 @@ defmodule Console.OCI.Client do
       end)
     end)
     |> Req.Request.prepend_response_steps(dkr_repo: & &1)
+    |> RegistryGuard.attach()
   end
 
   # public.ecr.aws aggressively rate limits anonymous pulls
@@ -252,13 +253,13 @@ defmodule Console.OCI.Client do
     |> case do
       {:ok, %Req.Response{status: 200, body: %{"token" => token}}} -> {:ok, token}
       {:ok, %Req.Response{status: 200, body: %{"access_token" => token}}} -> {:ok, token}
-      {:ok, %Req.Response{body: body}} -> {:error, "authentication failure: #{inspect(body)}" }
+      {:ok, %Req.Response{status: status, body: body}} -> {:error, "authentication failure status=#{status}#{error_codes(body)}"}
       err -> err
     end
   end
 
-  defp auth_client(:empty, proxy, url), do: Req.new(retry: false) |> put_proxy(proxy, url)
-  defp auth_client({u, p}, proxy, url), do: Req.new(auth: {:basic, "#{u}:#{p}"}, retry: false) |> put_proxy(proxy, url)
+  defp auth_client(:empty, proxy, url), do: Req.new(retry: false) |> RegistryGuard.attach() |> put_proxy(proxy, url)
+  defp auth_client({u, p}, proxy, url), do: Req.new(auth: {:basic, "#{u}:#{p}"}, retry: false) |> RegistryGuard.attach() |> put_proxy(proxy, url)
 
   defp put_proxy(%Req.Request{options: options} = req, proxy, url) do
     case HTTP.proxy_options(proxy, url) do
@@ -287,13 +288,28 @@ defmodule Console.OCI.Client do
   end
 
   defp handle_error({:ok, %Req.Response{status: status, body: body}}),
-    do: {:error, "OCI error status=#{status}: #{inspect(body)}"}
+    do: {:error, "OCI error status=#{status}#{error_codes(body)}"}
   defp handle_error(err) do
     Logger.warning "oci client error: #{inspect(err)}"
     {:error, "oci client error #{format(err)}"}
   end
 
+  # users see these errors and name the host themselves, so of a response only the codes the oci spec defines are repeated
+  @codes ~w(
+    BLOB_UNKNOWN BLOB_UPLOAD_INVALID BLOB_UPLOAD_UNKNOWN DIGEST_INVALID MANIFEST_BLOB_UNKNOWN MANIFEST_INVALID
+    MANIFEST_UNKNOWN NAME_INVALID NAME_UNKNOWN SIZE_INVALID TAG_INVALID UNAUTHORIZED DENIED UNSUPPORTED TOOMANYREQUESTS
+  )
+
+  defp error_codes(%{"errors" => [_ | _] = errors}) do
+    case for(%{"code" => code} when code in @codes <- errors, do: code) do
+      [_ | _] = codes -> ": #{Enum.join(codes, ", ")}"
+      _ -> ""
+    end
+  end
+  defp error_codes(_), do: ""
+
   defp format({:error, err}) when is_binary(err), do: err
+  defp format({:error, %ArgumentError{message: err}}), do: err
   defp format({:error, err}), do: "unknown error: #{inspect(err)}"
   defp format(_), do: "unknown error"
 end
