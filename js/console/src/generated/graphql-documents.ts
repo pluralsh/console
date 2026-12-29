@@ -9103,32 +9103,6 @@ export const ServiceDeploymentComponentMetricsDocument = /*#__PURE__*/ gql`
   }
 }
     ${ComponentMetricsFragmentFragmentDoc}` as unknown as DocumentNode<Types.ServiceDeploymentComponentMetricsQuery, Types.ServiceDeploymentComponentMetricsQueryVariables>;
-export const UsageDocument = /*#__PURE__*/ gql`
-    query Usage($cpu: String!, $mem: String!, $podCpu: String!, $podMem: String!, $step: String!, $offset: Int!, $clusterId: ID) {
-  cpu: metric(clusterId: $clusterId, query: $cpu, offset: $offset, step: $step) {
-    ...MetricResponse
-  }
-  mem: metric(clusterId: $clusterId, query: $mem, offset: $offset, step: $step) {
-    ...MetricResponse
-  }
-  podCpu: metric(
-    clusterId: $clusterId
-    query: $podCpu
-    offset: $offset
-    step: $step
-  ) {
-    ...MetricResponse
-  }
-  podMem: metric(
-    clusterId: $clusterId
-    query: $podMem
-    offset: $offset
-    step: $step
-  ) {
-    ...MetricResponse
-  }
-}
-    ${MetricResponseFragmentDoc}` as unknown as DocumentNode<Types.UsageQuery, Types.UsageQueryVariables>;
 export const ServiceTarballDocument = /*#__PURE__*/ gql`
     query ServiceTarball($id: ID!) {
   serviceTarball(id: $id) {

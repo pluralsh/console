@@ -14437,6 +14437,7 @@ export type RootQueryType = {
   logAggregationBuckets?: Maybe<Array<Maybe<LogAggregationBucket>>>;
   logLabels?: Maybe<Array<Maybe<LogFacetDetail>>>;
   loginInfo?: Maybe<LoginInfo>;
+  /** @deprecated raw queries are no longer supported, use the metrics and logs of a cluster or service */
   logs?: Maybe<Array<Maybe<LogStream>>>;
   managedNamespace?: Maybe<ManagedNamespace>;
   managedNamespaces?: Maybe<ManagedNamespaceConnection>;
@@ -14444,6 +14445,7 @@ export type RootQueryType = {
   mcpServers?: Maybe<McpServerConnection>;
   mcpToken?: Maybe<Scalars['String']['output']>;
   me?: Maybe<User>;
+  /** @deprecated raw queries are no longer supported, use the metrics and logs of a cluster or service */
   metric?: Maybe<Array<Maybe<MetricResponse>>>;
   /** List observability webhooks visible to the current user */
   monitor?: Maybe<Monitor>;
@@ -24141,19 +24143,6 @@ export type ServiceDeploymentComponentMetricsQueryVariables = Exact<{
 
 export type ServiceDeploymentComponentMetricsQuery = { __typename?: 'RootQueryType', serviceDeployment?: { __typename?: 'ServiceDeployment', componentMetrics?: { __typename?: 'ServiceComponentMetrics', cpu?: Array<{ __typename?: 'MetricResponse', metric?: Record<string, unknown> | null, values?: Array<{ __typename?: 'MetricResult', timestamp?: any | null, value?: string | null } | null> | null } | null> | null, mem?: Array<{ __typename?: 'MetricResponse', metric?: Record<string, unknown> | null, values?: Array<{ __typename?: 'MetricResult', timestamp?: any | null, value?: string | null } | null> | null } | null> | null, podCpu?: Array<{ __typename?: 'MetricResponse', metric?: Record<string, unknown> | null, values?: Array<{ __typename?: 'MetricResult', timestamp?: any | null, value?: string | null } | null> | null } | null> | null, podMem?: Array<{ __typename?: 'MetricResponse', metric?: Record<string, unknown> | null, values?: Array<{ __typename?: 'MetricResult', timestamp?: any | null, value?: string | null } | null> | null } | null> | null, cpuRequests?: Array<{ __typename?: 'MetricResponse', metric?: Record<string, unknown> | null, values?: Array<{ __typename?: 'MetricResult', timestamp?: any | null, value?: string | null } | null> | null } | null> | null, memRequests?: Array<{ __typename?: 'MetricResponse', metric?: Record<string, unknown> | null, values?: Array<{ __typename?: 'MetricResult', timestamp?: any | null, value?: string | null } | null> | null } | null> | null, cpuLimits?: Array<{ __typename?: 'MetricResponse', metric?: Record<string, unknown> | null, values?: Array<{ __typename?: 'MetricResult', timestamp?: any | null, value?: string | null } | null> | null } | null> | null, memLimits?: Array<{ __typename?: 'MetricResponse', metric?: Record<string, unknown> | null, values?: Array<{ __typename?: 'MetricResult', timestamp?: any | null, value?: string | null } | null> | null } | null> | null, podCpuRequests?: Array<{ __typename?: 'MetricResponse', metric?: Record<string, unknown> | null, values?: Array<{ __typename?: 'MetricResult', timestamp?: any | null, value?: string | null } | null> | null } | null> | null, podMemRequests?: Array<{ __typename?: 'MetricResponse', metric?: Record<string, unknown> | null, values?: Array<{ __typename?: 'MetricResult', timestamp?: any | null, value?: string | null } | null> | null } | null> | null, podCpuLimits?: Array<{ __typename?: 'MetricResponse', metric?: Record<string, unknown> | null, values?: Array<{ __typename?: 'MetricResult', timestamp?: any | null, value?: string | null } | null> | null } | null> | null, podMemLimits?: Array<{ __typename?: 'MetricResponse', metric?: Record<string, unknown> | null, values?: Array<{ __typename?: 'MetricResult', timestamp?: any | null, value?: string | null } | null> | null } | null> | null } | null } | null };
 
-export type UsageQueryVariables = Exact<{
-  cpu: Scalars['String']['input'];
-  mem: Scalars['String']['input'];
-  podCpu: Scalars['String']['input'];
-  podMem: Scalars['String']['input'];
-  step: Scalars['String']['input'];
-  offset: Scalars['Int']['input'];
-  clusterId?: InputMaybe<Scalars['ID']['input']>;
-}>;
-
-
-export type UsageQuery = { __typename?: 'RootQueryType', cpu?: Array<{ __typename?: 'MetricResponse', metric?: Record<string, unknown> | null, values?: Array<{ __typename?: 'MetricResult', timestamp?: any | null, value?: string | null } | null> | null } | null> | null, mem?: Array<{ __typename?: 'MetricResponse', metric?: Record<string, unknown> | null, values?: Array<{ __typename?: 'MetricResult', timestamp?: any | null, value?: string | null } | null> | null } | null> | null, podCpu?: Array<{ __typename?: 'MetricResponse', metric?: Record<string, unknown> | null, values?: Array<{ __typename?: 'MetricResult', timestamp?: any | null, value?: string | null } | null> | null } | null> | null, podMem?: Array<{ __typename?: 'MetricResponse', metric?: Record<string, unknown> | null, values?: Array<{ __typename?: 'MetricResult', timestamp?: any | null, value?: string | null } | null> | null } | null> | null };
-
 export type ServiceFileFragment = { __typename?: 'ServiceFile', path: string, content: string };
 
 export type ServiceTarballQueryVariables = Exact<{
@@ -33414,48 +33403,6 @@ export type ServiceDeploymentComponentMetricsQueryHookResult = ReturnType<typeof
 export type ServiceDeploymentComponentMetricsLazyQueryHookResult = ReturnType<typeof useServiceDeploymentComponentMetricsLazyQuery>;
 export type ServiceDeploymentComponentMetricsSuspenseQueryHookResult = ReturnType<typeof useServiceDeploymentComponentMetricsSuspenseQuery>;
 export type ServiceDeploymentComponentMetricsQueryResult = Apollo.QueryResult<ServiceDeploymentComponentMetricsQuery, ServiceDeploymentComponentMetricsQueryVariables>;
-
-/**
- * __useUsageQuery__
- *
- * To run a query within a React component, call `useUsageQuery` and pass it any options that fit your needs.
- * When your component renders, `useUsageQuery` returns an object from Apollo Client that contains loading, error, and data properties
- * you can use to render your UI.
- *
- * @param baseOptions options that will be passed into the query, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options;
- *
- * @example
- * const { data, loading, error } = useUsageQuery({
- *   variables: {
- *      cpu: // value for 'cpu'
- *      mem: // value for 'mem'
- *      podCpu: // value for 'podCpu'
- *      podMem: // value for 'podMem'
- *      step: // value for 'step'
- *      offset: // value for 'offset'
- *      clusterId: // value for 'clusterId'
- *   },
- * });
- */
-export function useUsageQuery(baseOptions: Apollo.QueryHookOptions<UsageQuery, UsageQueryVariables> & ({ variables: UsageQueryVariables; skip?: boolean; } | { skip: boolean; }) ) {
-        const options = {...defaultOptions, ...baseOptions}
-        return Apollo.useQuery<UsageQuery, UsageQueryVariables>(Operations.Usage, options);
-      }
-export function useUsageLazyQuery(baseOptions?: Apollo.LazyQueryHookOptions<UsageQuery, UsageQueryVariables>) {
-          const options = {...defaultOptions, ...baseOptions}
-          return Apollo.useLazyQuery<UsageQuery, UsageQueryVariables>(Operations.Usage, options);
-        }
-// @ts-ignore
-export function useUsageSuspenseQuery(baseOptions?: Apollo.SuspenseQueryHookOptions<UsageQuery, UsageQueryVariables>): Apollo.UseSuspenseQueryResult<UsageQuery, UsageQueryVariables>;
-export function useUsageSuspenseQuery(baseOptions?: Apollo.SkipToken | Apollo.SuspenseQueryHookOptions<UsageQuery, UsageQueryVariables>): Apollo.UseSuspenseQueryResult<UsageQuery | undefined, UsageQueryVariables>;
-export function useUsageSuspenseQuery(baseOptions?: Apollo.SkipToken | Apollo.SuspenseQueryHookOptions<UsageQuery, UsageQueryVariables>) {
-          const options = baseOptions === Apollo.skipToken ? baseOptions : {...defaultOptions, ...baseOptions}
-          return Apollo.useSuspenseQuery<UsageQuery, UsageQueryVariables>(Operations.Usage, options);
-        }
-export type UsageQueryHookResult = ReturnType<typeof useUsageQuery>;
-export type UsageLazyQueryHookResult = ReturnType<typeof useUsageLazyQuery>;
-export type UsageSuspenseQueryHookResult = ReturnType<typeof useUsageSuspenseQuery>;
-export type UsageQueryResult = Apollo.QueryResult<UsageQuery, UsageQueryVariables>;
 
 /**
  * __useServiceTarballQuery__
@@ -48628,7 +48575,6 @@ export const namedOperations = {
     ClusterKubernetesMetrics: 'ClusterKubernetesMetrics',
     NodeUsageMetrics: 'NodeUsageMetrics',
     ServiceDeploymentComponentMetrics: 'ServiceDeploymentComponentMetrics',
-    Usage: 'Usage',
     ServiceTarball: 'ServiceTarball',
     GitRepositories: 'GitRepositories',
     HelmRepositories: 'HelmRepositories',

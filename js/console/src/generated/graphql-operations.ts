@@ -136,7 +136,6 @@ export { ClusterKubernetesMetricsDocument as ClusterKubernetesMetrics } from './
 export { NodeUsageMetricsDocument as NodeUsageMetrics } from './graphql-documents'
 export { ClusterDeltaDocument as ClusterDelta } from './graphql-documents'
 export { ServiceDeploymentComponentMetricsDocument as ServiceDeploymentComponentMetrics } from './graphql-documents'
-export { UsageDocument as Usage } from './graphql-documents'
 export { ServiceTarballDocument as ServiceTarball } from './graphql-documents'
 export { GitRepositoriesDocument as GitRepositories } from './graphql-documents'
 export { HelmRepositoriesDocument as HelmRepositories } from './graphql-documents'
