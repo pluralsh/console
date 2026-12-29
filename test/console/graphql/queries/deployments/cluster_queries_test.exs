@@ -1046,6 +1046,31 @@ defmodule Console.GraphQl.Deployments.ClusterQueriesTest do
       assert {:ok, %{errors: [_ | _]}} = exchange(cluster, token.token)
     end
 
+    test "scoped tokens need cluster.write on the cluster" do
+      user = insert(:user)
+      [cluster, other] = insert_list(2, :cluster)
+      jwt = fn scopes ->
+        {:ok, jwt, _} = Console.Guardian.encode_and_sign(user, %{"scopes" => scopes})
+        jwt
+      end
+
+      for token <- [
+        insert(:access_token, user: user, scopes: [%{api: "service.read"}]).token,
+        insert(:access_token, user: user, scopes: [%{api: "cluster.write", identifier: other.id}]).token,
+        jwt.(["cluster.read"])
+      ] do
+        assert {:ok, %{errors: [_ | _]}} = exchange(cluster, token)
+      end
+
+      for token <- [
+        insert(:access_token, user: user, scopes: [%{api: "cluster.write", identifier: cluster.id}]).token,
+        jwt.(["cluster.write"]),
+        jwt.([])
+      ] do
+        assert {:ok, %{data: %{"tokenExchange" => %{"id" => _}}}} = exchange(cluster, token)
+      end
+    end
+
     test "nobody else needs it" do
       user = insert(:user)
       cluster = insert(:cluster, read_bindings: [%{user_id: user.id}])
