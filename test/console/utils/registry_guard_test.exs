@@ -1,31 +1,89 @@
 defmodule Console.Utils.RegistryGuardTest do
   use ExUnit.Case, async: false
+  use Mimic
   alias Console.OCI
   alias Console.Helm
   alias Console.Schema.HelmRepository
-  alias Console.Utils.RegistryGuard
+  alias Console.Utils.{Network, RegistryGuard}
 
   setup do
-    on_exit(fn -> Application.delete_env(:console, :private_registries) end)
+    url = Console.conf(:url)
+    forget_hosting()
+    on_exit(fn ->
+      Application.delete_env(:console, :private_registries)
+      Application.put_env(:console, :url, url)
+      forget_hosting()
+    end)
   end
 
-  describe "#check/1" do
+  describe "#check/2" do
     test "metadata and loopback addresses are refused, private and public ones aren't" do
       for host <- ~w(169.254.169.254 [fd00:ec2::254] [::ffff:169.254.169.254] 0.0.0.0 127.0.0.1 127.1 localhost),
-        do: assert {:error, _} = RegistryGuard.check(host)
+        do: assert {:error, _} = RegistryGuard.check(host, host)
 
       for host <- ~w(8.8.8.8 10.0.0.1 does-not-exist.invalid),
-        do: assert RegistryGuard.check(host) == :ok
+        do: assert RegistryGuard.check(host, host) == :ok
     end
 
     test "only listed hosts can be internal once there's a list" do
       Application.put_env(:console, :private_registries, "10.0.0.1, localhost,.0.0.3,169.254.169.254")
 
       for host <- ~w(8.8.8.8 10.0.0.1 localhost 10.0.0.3),
-        do: assert RegistryGuard.check(host) == :ok
+        do: assert RegistryGuard.check(host, host) == :ok
 
       for host <- ~w(10.0.0.2 127.0.0.1 169.254.169.254),
-        do: assert {:error, _} = RegistryGuard.check(host)
+        do: assert {:error, _} = RegistryGuard.check(host, host)
+    end
+  end
+
+  describe "private hosts" do
+    test "only a private repository can point at them" do
+      assert RegistryGuard.check("10.0.0.2", "10.0.0.1") == :ok
+      assert {:error, _} = RegistryGuard.check("10.0.0.2", "8.8.8.8")
+
+      Application.put_env(:console, :private_registries, "10.0.0.2")
+      assert RegistryGuard.check("10.0.0.2", "8.8.8.8") == :ok
+    end
+
+    test "it won't follow a public repository's redirect to one" do
+      redirects = fn
+        %{host: "10.0.0.2"} = conn -> Req.Test.json(conn, %{"name" => "repo", "tags" => ["0.1.0"]})
+        conn -> redirect(conn, "http://10.0.0.2/")
+      end
+
+      assert {:error, _} = oci("oci://8.8.8.8/repo", redirects) |> OCI.Client.tags()
+      assert {:ok, %{tags: ["0.1.0"]}} = oci("oci://10.0.0.1/repo", redirects) |> OCI.Client.tags()
+    end
+  end
+
+  describe "#privately_hosted?/0" do
+    test "a public repository can point at private hosts when console is private itself" do
+      Application.put_env(:console, :url, "https://10.0.0.9")
+      assert RegistryGuard.privately_hosted?()
+      assert RegistryGuard.check("10.0.0.2", "8.8.8.8") == :ok
+      assert {:error, _} = RegistryGuard.check("169.254.169.254", "8.8.8.8")
+      assert {:error, _} = RegistryGuard.check("127.0.0.1", "8.8.8.8")
+
+      Application.put_env(:console, :url, "https://8.8.4.4")
+      refute RegistryGuard.privately_hosted?()
+    end
+
+    test "a private answer sticks, a failed lookup doesn't" do
+      Application.put_env(:console, :url, "https://console.example.com")
+      expect(Network, :resolve, fn "console.example.com" -> [] end)
+      refute RegistryGuard.privately_hosted?()
+
+      expect(Network, :resolve, fn "console.example.com" -> [{10, 0, 0, 1}] end)
+      assert RegistryGuard.privately_hosted?()
+
+      reject(&Network.resolve/1)
+      assert RegistryGuard.privately_hosted?()
+    end
+
+    test "a host with any public address isn't private" do
+      Application.put_env(:console, :url, "https://console.example.com")
+      expect(Network, :resolve, fn _ -> [{10, 0, 0, 1}, {8, 8, 8, 8}] end)
+      refute RegistryGuard.privately_hosted?()
     end
   end
 
@@ -111,5 +169,10 @@ defmodule Console.Utils.RegistryGuardTest do
     conn
     |> Plug.Conn.put_resp_header("location", url)
     |> Plug.Conn.send_resp(302, "")
+  end
+
+  defp forget_hosting() do
+    :persistent_term.erase({RegistryGuard, :privately_hosted})
+    Console.LocalCache.delete({RegistryGuard, :privately_hosted})
   end
 end

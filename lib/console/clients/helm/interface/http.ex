@@ -12,7 +12,7 @@ defmodule Console.Helm.Interface.HTTP do
 
   def build(%HelmRepository{url: url} = repo) do
     Req.new(base_url: url, decode_body: false)
-    |> RegistryGuard.attach()
+    |> RegistryGuard.attach(URI.parse(url).host)
     |> add_auth(repo)
   end
 

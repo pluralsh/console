@@ -1,5 +1,6 @@
 {:ok, _} = Application.ensure_all_started(:mimic)
 
+Mimic.copy(Console.Utils.Network)
 Mimic.copy(Console.Commands.Plural)
 Mimic.copy(Console.Commands.Command)
 Mimic.copy(Console.Plural.Repositories)
