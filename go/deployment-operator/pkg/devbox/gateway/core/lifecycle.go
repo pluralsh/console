@@ -538,6 +538,9 @@ func (g *Gateway) suspendLocked(ctx context.Context, inst *Instance, reason devb
 	}
 	if why := g.tooSoon(inst, reason); why != "" {
 		g.log.Info("ignoring an automatic suspend from before the box last woke", "instance", inst.ID, "reason", reason, "why", why)
+		if reason == devboxv1.SuspendReason_SUSPEND_REASON_MAX_CONTINUOUS_AWAKE {
+			g.markCeilingDue(ctx, inst)
+		}
 		return st, nil
 	}
 	ref := inst.ref()
@@ -602,7 +605,8 @@ func automatic(reason devboxv1.SuspendReason) bool {
 // idle after a grace period awake, and only past the awake ceiling after that long. The daemon measures both on
 // clocks a restore disturbs, and its request can predate the run (one still unacknowledged is replayed after a
 // resume, and one waiting for the operation lock can outlive a suspend and resume), so it's checked against when the
-// gateway saw the box wake. Nothing is lost: an idle box asks again, and the backstop enforces the ceiling.
+// gateway saw the box wake. Nothing is lost: an idle box asks again, and the backstop enforces the ceiling (see
+// markCeilingDue).
 func (g *Gateway) tooSoon(inst *Instance, reason devboxv1.SuspendReason) string {
 	policy := inst.idlePolicy()
 	var least time.Duration
@@ -615,13 +619,29 @@ func (g *Gateway) tooSoon(inst *Instance, reason devboxv1.SuspendReason) string 
 		return ""
 	}
 	inst.mu.Lock()
-	since := inst.awakeSince
+	since := inst.rec.AwakeSince
 	inst.mu.Unlock()
 	// the daemon's run starts a little before the gateway records it running
 	if awake := g.now().Sub(since); !since.IsZero() && awake < least-min(least/10, time.Minute) {
 		return fmt.Sprintf("awake for %s, of at least %s", awake.Round(time.Second), least)
 	}
 	return ""
+}
+
+// markCeilingDue records that the box's request to suspend at the awake ceiling was ignored, for the backstop to
+// enforce once the box has been awake that long.
+func (g *Gateway) markCeilingDue(ctx context.Context, inst *Instance) {
+	inst.mu.Lock()
+	due := inst.rec.CeilingDue
+	inst.rec.CeilingDue = true
+	rec := inst.rec
+	inst.mu.Unlock()
+	if due {
+		return
+	}
+	if err := g.persist(ctx, &rec); err != nil {
+		g.log.Error(err, "persisting instance record", "instance", inst.ID)
+	}
 }
 
 // recoverSuspend handles a failed SuspendActor, returning the status message to record: an actor that is
@@ -1443,6 +1463,12 @@ func (g *Gateway) adoptOnce(ctx context.Context, inst *Instance) bool {
 	switch a.GetStatus().GetState() {
 	case ateapi.ActorState_ACTOR_STATE_RUNNING, ateapi.ActorState_ACTOR_STATE_RESUMING:
 		message, moved := "", inst.record().Rebase != nil
+		if a.GetStatus().GetState() == ateapi.ActorState_ACTOR_STATE_RESUMING {
+			// suspended since the record was written: this is a new run
+			inst.mu.Lock()
+			inst.rec.AwakeSince = time.Time{}
+			inst.mu.Unlock()
+		}
 		if err := g.wake(ctx, inst); err == nil {
 			// It runs on the revision it was moved to: the move is done, whatever the gateway got to record.
 			g.completeRebase(inst)

@@ -610,6 +610,39 @@ func TestAnInstanceIsntAwakeSinceItsGoldenBoot(t *testing.T) {
 	}
 }
 
+// A home that hangs right after a restore can hold the agents' lock, and the home watchdog reports the hang.
+func TestNoticingARestoreDoesntWaitForAHungHome(t *testing.T) {
+	r := start(t, testConfig(t, t.TempDir()))
+	if _, err := r.client.Initialize(ctxT(t), &devboxv1.InitializeRequest{InstanceId: "inst-1"}); err != nil {
+		t.Fatal(err)
+	}
+	// a flush checks the home's epoch under the agents' lock: hang it there
+	r.d.memMu.Lock()
+	defer r.d.memMu.Unlock()
+	go r.d.agents.Flush()
+	eventually(t, "the flush held the agents' lock", func() bool {
+		looked := make(chan struct{})
+		go func() { r.d.usesCodexSubscription(); close(looked) }()
+		select {
+		case <-looked:
+			return false
+		case <-time.After(100 * time.Millisecond):
+			return true
+		}
+	})
+
+	r.d.restoreMu.Lock()
+	r.d.lastBeat = time.Now().Add(-time.Hour)
+	r.d.restoreMu.Unlock()
+	noticed := make(chan struct{})
+	go func() { r.d.noticeRestore(); close(noticed) }()
+	select {
+	case <-noticed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("noticing the restore waited for the hung home")
+	}
+}
+
 // A sandbox's monotonic clock either stops while it's suspended or moves on with the wall clock.
 func TestElapsedSpansASuspendOnEitherClock(t *testing.T) {
 	now := time.Now()

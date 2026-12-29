@@ -936,6 +936,86 @@ func TestABoxThatJustWokeIgnoresAutomaticSuspends(t *testing.T) {
 	ignored("resumed box")
 }
 
+// The daemon asks to be suspended at the awake ceiling once a run, so one ignored request must not let an open
+// workbench keep the box awake forever, even across a gateway restart.
+func TestAnIgnoredCeilingRequestIsEnforcedLater(t *testing.T) {
+	h := newHarness(t, nil)
+	inst := h.running("inst-1")
+	viewer := []*devboxv1.Lease{{Kind: devboxv1.LeaseKind_LEASE_KIND_VIEWER}}
+	if _, err := h.g.SetInstanceLeases(context.Background(), &devboxv1.SetInstanceLeasesRequest{InstanceId: "inst-1", Generation: 1, Leases: viewer}); err != nil {
+		t.Fatal(err)
+	}
+	ceiling := devboxv1.SuspendReason_SUSPEND_REASON_MAX_CONTINUOUS_AWAKE
+	h.daemon.events <- &devboxv1.DaemonEvent{Offset: 1, Event: &devboxv1.DaemonEvent_SuspendRequested{SuspendRequested: &devboxv1.SuspendRequested{Reason: ceiling}}}
+	h.eventually("the request ignored, durably", func() bool {
+		rec, err := h.g.loadRecord(context.Background(), "inst-1")
+		return err == nil && rec != nil && rec.CeilingDue
+	})
+	started := inst.record().AwakeSince
+
+	h.clock.advance(20 * time.Hour)
+	g2 := restartRunning(t, h, viewer)
+	inst = g2.get("inst-1")
+	if got := inst.record().AwakeSince; !got.Equal(started) {
+		t.Fatalf("the restart moved the start of the run from %s to %s", started, got)
+	}
+	g2.backstops(context.Background())
+	time.Sleep(50 * time.Millisecond)
+	if st := inst.status(); st != devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING {
+		t.Fatalf("before the ceiling: status %s", st)
+	}
+
+	h.clock.advance(5 * time.Hour)
+	inst.mu.Lock()
+	inst.lastContact = h.clock.now()
+	inst.mu.Unlock()
+	h.eventually("suspended at the ceiling", func() bool {
+		g2.backstops(context.Background()) // skipped while another operation holds the box
+		return inst.status() == devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED
+	})
+	if r := inst.record().SuspendReason; r != ceiling.String() {
+		t.Fatalf("reason = %s", r)
+	}
+
+	// the next run owes nothing
+	if _, err := g2.ResumeInstance(context.Background(), &devboxv1.InstanceActionRequest{InstanceId: "inst-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := inst.record(); rec.CeilingDue || !rec.AwakeSince.After(started) {
+		t.Fatalf("a new run kept the last one's: due %v, awake since %s", rec.CeilingDue, rec.AwakeSince)
+	}
+}
+
+// A gateway restart doesn't make a box's own ceiling request look too soon.
+func TestACeilingRequestAfterAGatewayRestartSuspends(t *testing.T) {
+	h := newHarness(t, nil)
+	h.running("inst-1")
+	h.clock.advance(25 * time.Hour)
+	g2 := restartRunning(t, h, []*devboxv1.Lease{{Kind: devboxv1.LeaseKind_LEASE_KIND_VIEWER}})
+	inst := g2.get("inst-1")
+	g2.requestSuspend(inst, devboxv1.SuspendReason_SUSPEND_REASON_MAX_CONTINUOUS_AWAKE)
+	h.eventually("suspended", func() bool { return inst.status() == devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED })
+}
+
+// restartRunning replaces h's gateway with a new one that has adopted inst-1, which kept running.
+func restartRunning(t *testing.T, h *harness, leases []*devboxv1.Lease) *Gateway {
+	t.Helper()
+	h.g.Shutdown()
+	g2, err := New(h.g.cfg, h.g.deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(g2.Shutdown)
+	g2.now = h.g.now
+	adopted := make(chan string, 1)
+	g2.adopted = func(id string) { adopted <- id }
+	g2.reconcile(context.Background(), []*devboxv1.InstanceSummary{
+		{InstanceId: "inst-1", Status: devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING, Leases: leases, LeaseGeneration: 2},
+	})
+	waitAdopted(t, adopted)
+	return g2
+}
+
 func TestSuspendRequestedEvent(t *testing.T) {
 	h := newHarness(t, nil)
 	inst := h.running("inst-1")

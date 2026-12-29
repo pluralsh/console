@@ -653,9 +653,11 @@ func (d *Daemon) onRestore(gap time.Duration) {
 	d.restoreCredentials()
 }
 
+// restoreCredentials runs in the background, the agent lookup included: it waits for the agents' lock, which is held
+// while the home hangs, and the home watchdog and Health, which report that hang, come through here.
 func (d *Daemon) restoreCredentials() {
-	codex := d.usesCodexSubscription()
 	go func() {
+		codex := d.usesCodexSubscription()
 		ctx, cancel := context.WithTimeout(d.ctx, time.Minute)
 		defer cancel()
 		if err := d.creds.Restore(ctx, codex); err != nil {
