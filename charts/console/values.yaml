@@ -128,10 +128,11 @@ console:
 
     # proxyHops is the number of X-Forwarded-For entries your own proxies append, which is how the console tells a client's
     # real ip, used for rate limits and audit logs, from ones the client made up.
-    # Leave unset if every proxy in front of the console has a private address, like an in-cluster ingress controller
-    # and/or an AWS ALB: the client is then the last public address in the header.
-    # Set it if one of them has a public address, or that proxy would be taken for the client and all users would share a
-    # rate limit, e.g. 2 for a Google Cloud application load balancer, or for a CDN in front of one other proxy.
+    # Leave unset for an ingress controller, with or without a load balancer with private addresses, like an AWS ALB, in
+    # front of it. Otherwise set it, or clients can be mistaken for a proxy or make up their ip:
+    # - 1 for a single proxy which appends to the header, if clients also connect from private addresses
+    # - 2 for a Google Cloud application load balancer, or for a CDN in front of one other proxy
+    # - 3 or more for longer chains
     # 0 ignores the header entirely, for when nothing proxies the console.
     # See https://docs.plural.sh/getting-started/advanced-config/network-configuration#client-ips-behind-proxies
     proxyHops: ~

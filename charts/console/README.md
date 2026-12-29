@@ -60,10 +60,10 @@ to load on CPU nodes.
 ## Client IPs behind proxies
 
 The console reads client ips from `X-Forwarded-For` for its rate limits and audit
-logs. By default it takes the last public address in it, which is right when
-every proxy in front of it has a private address. If one has a public address,
-like a CDN or a Google Cloud application load balancer, set
-`console.config.proxyHops` to the number of entries your proxies append:
+logs. The default suits an ingress controller, with or without a load balancer
+with private addresses in front of it. For anything else, like a CDN or a Google
+Cloud application load balancer, set `console.config.proxyHops` to the number of
+entries your proxies append:
 
 ```yaml
 console:

@@ -13,7 +13,6 @@ defmodule ConsoleWeb.Plugs.RemoteIpTest do
   test "it finds the client behind private proxies" do
     assert remote_ip(@proxy, "1.1.1.1") == {1, 1, 1, 1}
     assert remote_ip(@proxy, "1.1.1.1, 10.0.0.2") == {1, 1, 1, 1}
-    assert remote_ip(@proxy, "1.1.1.1, 10.0.0.3, 10.0.0.2") == {1, 1, 1, 1}
     assert remote_ip(@proxy, nil) == @proxy
   end
 
@@ -37,14 +36,21 @@ defmodule ConsoleWeb.Plugs.RemoteIpTest do
   test "clients within the network are still found" do
     assert remote_ip(@proxy, "10.1.1.1") == {10, 1, 1, 1}
     assert remote_ip(@proxy, "10.1.1.1, 10.0.0.2") == {10, 1, 1, 1}
+    assert remote_ip(@proxy, "6.6.6.6, 10.1.1.1, 10.0.0.2") == {10, 1, 1, 1}
   end
 
-  test "it can count proxies instead, for those with public addresses" do
+  test "it can count proxies instead" do
     Application.put_env(:console, :proxy_hops, 2)
 
     assert remote_ip(@proxy, "1.1.1.1, 35.0.0.1") == {1, 1, 1, 1}
     assert remote_ip(@proxy, "6.6.6.6, 1.1.1.1, 35.0.0.1") == {1, 1, 1, 1}
     assert remote_ip(@proxy, "1.1.1.1") == {1, 1, 1, 1}
+
+    Application.put_env(:console, :proxy_hops, 3)
+    assert remote_ip(@proxy, "6.6.6.6, 1.1.1.1, 10.0.0.3, 10.0.0.2") == {1, 1, 1, 1}
+
+    Application.put_env(:console, :proxy_hops, 1)
+    assert remote_ip(@proxy, "6.6.6.6, 10.1.1.1") == {10, 1, 1, 1}
 
     Application.put_env(:console, :proxy_hops, 0)
     assert remote_ip(@proxy, "1.1.1.1") == @proxy

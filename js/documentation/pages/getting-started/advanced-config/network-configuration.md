@@ -55,7 +55,7 @@ There are still additional tactics you can use to harden this setup. For instanc
 
 The console uses client IPs in some of its rate limits and in its audit logs. Behind a proxy, it reads that IP from the `X-Forwarded-For` header. Clients can send this header themselves, so only the entries your own proxies append to it can be trusted. `X-Real-IP`, `X-Client-IP` and `Forwarded` are ignored.
 
-By default, the console takes the last public address in the header. That's right as long as every proxy in front of it has a private address. If one of them has a public address, it would be mistaken for the client, and all of your users would share one rate limit. In that case, set `console.config.proxyHops` in the Helm values to the number of entries your proxies append:
+By default, the console takes the last address in the header, or the one before it if the last is private. This suits an ingress controller, with or without a load balancer with private addresses in front of it. In other setups, a proxy can be mistaken for the client, so all of your users share one rate limit, or clients can make up their IP. For those, set `console.config.proxyHops` in the Helm values to the number of entries your proxies append:
 
 ```yaml
 console:
@@ -66,7 +66,9 @@ console:
 | Setup | `proxyHops` |
 | --- | --- |
 | Ingress controller only (nginx, Traefik) | leave unset |
-| AWS ALB, with or without an ingress controller behind it | leave unset |
+| AWS ALB in front of an ingress controller which appends to the header | leave unset, or `2` |
+| AWS ALB directly to the console, clients on the internet | leave unset, or `1` |
+| Any single proxy which appends to the header, clients on a private network | `1` |
 | Google Cloud application load balancer directly to the console (it appends the client's address and its own) | `2` |
 | CDN in front of a single proxy which appends to the header | `2` |
 | CDN in front of an ALB and an ingress controller, which both append to the header | `3` |
