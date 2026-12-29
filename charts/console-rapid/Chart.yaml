@@ -5,7 +5,7 @@ appVersion: 0.12.63
 version: 0.4.66
 dependencies:
   - name: controller
-    version: 0.0.230
+    version: 0.0.231
     repository: file://../controller
     condition: controller.enabled
   - name: flux2
