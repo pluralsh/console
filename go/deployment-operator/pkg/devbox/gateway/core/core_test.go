@@ -777,6 +777,7 @@ func TestInteractionsFlushWithoutWaitingForTheTick(t *testing.T) {
 func TestSuspendDrainsEventsBeforeSuspending(t *testing.T) {
 	h := newHarness(t, nil)
 	h.running("inst-1")
+	h.clock.advance(5 * time.Minute)
 
 	stateAtAck := make(chan ateapi.ActorState, 4)
 	h.daemon.mu.Lock()
@@ -822,6 +823,7 @@ func TestSuspendDrainsEventsBeforeSuspending(t *testing.T) {
 func TestBusyBoxRefusesAutomaticSuspends(t *testing.T) {
 	h := newHarness(t, nil)
 	inst := h.running("inst-1")
+	h.clock.advance(25 * time.Hour)
 	h.daemon.mu.Lock()
 	h.daemon.busy = true
 	h.daemon.mu.Unlock()
@@ -858,6 +860,7 @@ func TestBusyBoxRefusesAutomaticSuspends(t *testing.T) {
 func TestAutomaticSuspendWaitsWhenTheBoxCantAnswer(t *testing.T) {
 	h := newHarness(t, nil)
 	inst := h.running("inst-1")
+	h.clock.advance(25 * time.Hour)
 	h.daemon.mu.Lock()
 	h.daemon.prepareErr = status.Error(codes.Unavailable, "deadline exceeded")
 	h.daemon.mu.Unlock()
@@ -881,9 +884,62 @@ func TestAutomaticSuspendWaitsWhenTheBoxCantAnswer(t *testing.T) {
 	}
 }
 
+// A box restored from its golden snapshot can count the snapshot's age as time awake, and a request can be left from
+// a run before the last suspend: neither may suspend a box that just woke, which cut off its first boot's clones.
+func TestABoxThatJustWokeIgnoresAutomaticSuspends(t *testing.T) {
+	h := newHarness(t, nil)
+	inst := h.running("inst-1")
+	request := func(offset uint64, reason devboxv1.SuspendReason) {
+		t.Helper()
+		h.daemon.events <- &devboxv1.DaemonEvent{Offset: offset, Event: &devboxv1.DaemonEvent_SuspendRequested{SuspendRequested: &devboxv1.SuspendRequested{Reason: reason}}}
+		h.eventually("request handled", func() bool {
+			h.daemon.mu.Lock()
+			acked := h.daemon.acked >= offset
+			h.daemon.mu.Unlock()
+			inst.mu.Lock()
+			defer inst.mu.Unlock()
+			return acked && !inst.suspending
+		})
+	}
+	ignored := func(when string) {
+		t.Helper()
+		if st := inst.status(); st != devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING {
+			t.Fatalf("%s: status %s", when, st)
+		}
+		h.daemon.mu.Lock()
+		defer h.daemon.mu.Unlock()
+		for _, p := range h.daemon.prepares {
+			if automatic(p.GetReason()) {
+				t.Fatalf("%s: prepared a suspend for %s", when, p.GetReason())
+			}
+		}
+	}
+	idle, ceiling := devboxv1.SuspendReason_SUSPEND_REASON_IDLE, devboxv1.SuspendReason_SUSPEND_REASON_MAX_CONTINUOUS_AWAKE
+	request(1, ceiling)
+	request(2, idle)
+	ignored("fresh box")
+
+	// awake long enough to be idle, not to be past the ceiling
+	h.clock.advance(10 * time.Minute)
+	request(3, ceiling)
+	ignored("before the ceiling")
+
+	// a new run starts over
+	action := &devboxv1.InstanceActionRequest{InstanceId: "inst-1", Reason: devboxv1.SuspendReason_SUSPEND_REASON_USER}
+	if _, err := h.g.SuspendInstance(context.Background(), action); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.g.ResumeInstance(context.Background(), action); err != nil {
+		t.Fatal(err)
+	}
+	request(4, idle)
+	ignored("resumed box")
+}
+
 func TestSuspendRequestedEvent(t *testing.T) {
 	h := newHarness(t, nil)
 	inst := h.running("inst-1")
+	h.clock.advance(5 * time.Minute)
 	h.daemon.events <- &devboxv1.DaemonEvent{Offset: 1, Event: &devboxv1.DaemonEvent_SuspendRequested{SuspendRequested: &devboxv1.SuspendRequested{Reason: devboxv1.SuspendReason_SUSPEND_REASON_IDLE}}}
 	h.eventually("suspended", func() bool { return inst.status() == devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED })
 	if r := inst.record().SuspendReason; r != devboxv1.SuspendReason_SUSPEND_REASON_IDLE.String() {
@@ -1114,6 +1170,7 @@ func TestSilentStreamWithAHungHomeRemountsIt(t *testing.T) {
 func TestCrashDuringSuspendReportsLostWork(t *testing.T) {
 	h := newHarness(t, nil)
 	inst := h.running("inst-1")
+	h.clock.advance(5 * time.Minute)
 	h.ate.SetState(testAtespace, "dbx-inst-1", ateapi.ActorState_ACTOR_STATE_CRASHED, "")
 	if _, err := h.g.SuspendInstance(context.Background(), &devboxv1.InstanceActionRequest{InstanceId: "inst-1", Reason: devboxv1.SuspendReason_SUSPEND_REASON_IDLE}); err != nil {
 		t.Fatal(err)

@@ -536,6 +536,10 @@ func (g *Gateway) suspendLocked(ctx context.Context, inst *Instance, reason devb
 	if st != devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING && (st != devboxv1.InstanceStatus_INSTANCE_STATUS_SNAPSHOTTING || final != st) {
 		return st, nil
 	}
+	if why := g.tooSoon(inst, reason); why != "" {
+		g.log.Info("ignoring an automatic suspend from before the box last woke", "instance", inst.ID, "reason", reason, "why", why)
+		return st, nil
+	}
 	ref := inst.ref()
 	daemon := g.deps.Router.Daemon(ref.String())
 
@@ -592,6 +596,32 @@ func (g *Gateway) suspendLocked(ctx context.Context, inst *Instance, reason devb
 // automatic reports the suspend reasons the box may refuse: nobody asked for them, and nothing is lost by waiting.
 func automatic(reason devboxv1.SuspendReason) bool {
 	return reason == devboxv1.SuspendReason_SUSPEND_REASON_IDLE || reason == devboxv1.SuspendReason_SUSPEND_REASON_MAX_CONTINUOUS_AWAKE
+}
+
+// tooSoon reports why an automatic suspend can't be about the box's current run, or "" when it can: a box is only
+// idle after a grace period awake, and only past the awake ceiling after that long. The daemon measures both on
+// clocks a restore disturbs, and its request can predate the run (one still unacknowledged is replayed after a
+// resume, and one waiting for the operation lock can outlive a suspend and resume), so it's checked against when the
+// gateway saw the box wake. Nothing is lost: an idle box asks again, and the backstop enforces the ceiling.
+func (g *Gateway) tooSoon(inst *Instance, reason devboxv1.SuspendReason) string {
+	policy := inst.idlePolicy()
+	var least time.Duration
+	switch reason {
+	case devboxv1.SuspendReason_SUSPEND_REASON_IDLE:
+		least = policyDuration(policy, (*devboxv1.IdlePolicy).GetGracePeriod)
+	case devboxv1.SuspendReason_SUSPEND_REASON_MAX_CONTINUOUS_AWAKE:
+		least = policyDuration(policy, (*devboxv1.IdlePolicy).GetMaxContinuousAwake)
+	default:
+		return ""
+	}
+	inst.mu.Lock()
+	since := inst.awakeSince
+	inst.mu.Unlock()
+	// the daemon's run starts a little before the gateway records it running
+	if awake := g.now().Sub(since); !since.IsZero() && awake < least-min(least/10, time.Minute) {
+		return fmt.Sprintf("awake for %s, of at least %s", awake.Round(time.Second), least)
+	}
+	return ""
 }
 
 // recoverSuspend handles a failed SuspendActor, returning the status message to record: an actor that is
