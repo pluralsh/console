@@ -121,9 +121,10 @@ defmodule Console.GraphQl.Resolvers.Deployments.Service do
   end
 
   @doc """
-  Marks the contexts or imports of a service with whether their secrets can be read through it, as its configuration can
+  Marks the contexts or imports of a service with whether their secrets can be read through it, as its configuration can.
+  Agents load these for each of their services on every poll, so it can't query anything for a cluster.
   """
-  def mark_secrets(svc, results, ctx) when is_list(results) do
+  def mark_secrets(svc, [_ | _] = results, ctx) do
     readable = match?({:ok, _}, allow(svc, actor(ctx), :secrets))
     {:ok, Enum.map(results, & %{&1 | secrets_readable: readable})}
   end
