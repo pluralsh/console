@@ -497,11 +497,6 @@
          "name": "ClusterBackups",
          "body": "query ClusterBackups($after: String, $first: Int = 100, $before: String, $last: Int, $clusterId: ID!) {\n  clusterBackups(\n    last: $last\n    first: $first\n    before: $before\n    after: $after\n    clusterId: $clusterId\n  ) {\n    pageInfo {\n      ...PageInfo\n      __typename\n    }\n    edges {\n      node {\n        ...ClusterBackup\n        __typename\n      }\n      __typename\n    }\n    __typename\n  }\n}\n\nfragment PageInfo on PageInfo {\n  hasNextPage\n  endCursor\n  hasPreviousPage\n  startCursor\n  __typename\n}\n\nfragment ClusterBackup on ClusterBackup {\n  id\n  cluster {\n    ...ClusterBasic\n    __typename\n  }\n  garbageCollected\n  insertedAt\n  updatedAt\n  __typename\n}\n\nfragment ClusterBasic on Cluster {\n  ...ClusterTiny\n  protect\n  deletedAt\n  version\n  currentVersion\n  __typename\n}\n\nfragment ClusterTiny on Cluster {\n  ...ClusterMinimal\n  self\n  upgradePlan {\n    compatibilities\n    deprecations\n    incompatibilities\n    __typename\n  }\n  virtual\n  __typename\n}\n\nfragment ClusterMinimal on Cluster {\n  id\n  name\n  handle\n  provider {\n    name\n    cloud\n    __typename\n  }\n  distro\n  __typename\n}"
       },
-      "sha256:9015a3b4140eebbc9c6f07a37fe525637fbb83fabf42e4fbf5ae5d4dd4e9efbf": {
-         "type": "query",
-         "name": "ClusterRestores",
-         "body": "query ClusterRestores($after: String, $first: Int = 100, $before: String, $last: Int, $clusterId: ID!) {\n  clusterRestores(\n    last: $last\n    first: $first\n    before: $before\n    after: $after\n    clusterId: $clusterId\n  ) {\n    pageInfo {\n      ...PageInfo\n      __typename\n    }\n    edges {\n      node {\n        ...ClusterRestore\n        __typename\n      }\n      __typename\n    }\n    __typename\n  }\n}\n\nfragment PageInfo on PageInfo {\n  hasNextPage\n  endCursor\n  hasPreviousPage\n  startCursor\n  __typename\n}\n\nfragment ClusterRestore on ClusterRestore {\n  id\n  status\n  backup {\n    ...ClusterBackup\n    __typename\n  }\n  insertedAt\n  updatedAt\n  __typename\n}\n\nfragment ClusterBackup on ClusterBackup {\n  id\n  cluster {\n    ...ClusterBasic\n    __typename\n  }\n  garbageCollected\n  insertedAt\n  updatedAt\n  __typename\n}\n\nfragment ClusterBasic on Cluster {\n  ...ClusterTiny\n  protect\n  deletedAt\n  version\n  currentVersion\n  __typename\n}\n\nfragment ClusterTiny on Cluster {\n  ...ClusterMinimal\n  self\n  upgradePlan {\n    compatibilities\n    deprecations\n    incompatibilities\n    __typename\n  }\n  virtual\n  __typename\n}\n\nfragment ClusterMinimal on Cluster {\n  id\n  name\n  handle\n  provider {\n    name\n    cloud\n    __typename\n  }\n  distro\n  __typename\n}"
-      },
       "sha256:e0fe5f1cac989c589ca7776a99c360a9db8b048046dee4c0a81bc8f0aaa8e962": {
          "type": "mutation",
          "name": "CreateObjectStore",
@@ -526,11 +521,6 @@
          "type": "mutation",
          "name": "DelinkBackups",
          "body": "mutation DelinkBackups($clusterId: ID!) {\n  delinkBackups(clusterId: $clusterId) {\n    ...ClusterTiny\n    __typename\n  }\n}\n\nfragment ClusterTiny on Cluster {\n  ...ClusterMinimal\n  self\n  upgradePlan {\n    compatibilities\n    deprecations\n    incompatibilities\n    __typename\n  }\n  virtual\n  __typename\n}\n\nfragment ClusterMinimal on Cluster {\n  id\n  name\n  handle\n  provider {\n    name\n    cloud\n    __typename\n  }\n  distro\n  __typename\n}"
-      },
-      "sha256:67418c92f13f77e73f302c81e000ec9d000b24d82207c4a3e5cc440aa29136c5": {
-         "type": "mutation",
-         "name": "CreateClusterRestore",
-         "body": "mutation CreateClusterRestore($backupId: ID!) {\n  createClusterRestore(backupId: $backupId) {\n    ...ClusterRestore\n    __typename\n  }\n}\n\nfragment ClusterRestore on ClusterRestore {\n  id\n  status\n  backup {\n    ...ClusterBackup\n    __typename\n  }\n  insertedAt\n  updatedAt\n  __typename\n}\n\nfragment ClusterBackup on ClusterBackup {\n  id\n  cluster {\n    ...ClusterBasic\n    __typename\n  }\n  garbageCollected\n  insertedAt\n  updatedAt\n  __typename\n}\n\nfragment ClusterBasic on Cluster {\n  ...ClusterTiny\n  protect\n  deletedAt\n  version\n  currentVersion\n  __typename\n}\n\nfragment ClusterTiny on Cluster {\n  ...ClusterMinimal\n  self\n  upgradePlan {\n    compatibilities\n    deprecations\n    incompatibilities\n    __typename\n  }\n  virtual\n  __typename\n}\n\nfragment ClusterMinimal on Cluster {\n  id\n  name\n  handle\n  provider {\n    name\n    cloud\n    __typename\n  }\n  distro\n  __typename\n}"
       },
       "sha256:ea3832ea745701bf6e48ee88e1901379560973d602b8cbeab6c4a57c44e45864": {
          "type": "query",

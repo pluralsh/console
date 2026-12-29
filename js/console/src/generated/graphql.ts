@@ -11890,6 +11890,7 @@ export type RootMutationType = {
   createClusterIsoImage?: Maybe<ClusterIsoImage>;
   createClusterProvider?: Maybe<ClusterProvider>;
   createClusterRegistration?: Maybe<ClusterRegistration>;
+  /** @deprecated cluster restores are no longer supported */
   createClusterRestore?: Maybe<ClusterRestore>;
   createClusterUpgrade?: Maybe<ClusterUpgrade>;
   createCustomStackRun?: Maybe<CustomStackRun>;
@@ -12192,6 +12193,7 @@ export type RootMutationType = {
   updateClusterIsoImage?: Maybe<ClusterIsoImage>;
   updateClusterProvider?: Maybe<ClusterProvider>;
   updateClusterRegistration?: Maybe<ClusterRegistration>;
+  /** @deprecated cluster restores are no longer supported */
   updateClusterRestore?: Maybe<ClusterRestore>;
   updateCustomStackRun?: Maybe<CustomStackRun>;
   updateDashboard?: Maybe<WorkbenchDashboard>;
@@ -14345,7 +14347,9 @@ export type RootQueryType = {
   clusterProviders?: Maybe<ClusterProviderConnection>;
   clusterRegistration?: Maybe<ClusterRegistration>;
   clusterRegistrations?: Maybe<ClusterRegistrationConnection>;
+  /** @deprecated cluster restores are no longer supported */
   clusterRestore?: Maybe<ClusterRestore>;
+  /** @deprecated cluster restores are no longer supported */
   clusterRestores?: Maybe<ClusterRestoreConnection>;
   clusterSentinelRunJobs?: Maybe<SentinelRunJobConnection>;
   /** the services deployed in the current cluster, to be polled by the deploy operator */
@@ -23565,8 +23569,6 @@ export type ClustersObjectStoresFragment = { __typename?: 'Cluster', protect?: b
 
 export type ClusterBackupFragment = { __typename?: 'ClusterBackup', id: string, garbageCollected?: boolean | null, insertedAt?: string | null, updatedAt?: string | null, cluster?: { __typename?: 'Cluster', protect?: boolean | null, deletedAt?: string | null, version?: string | null, currentVersion?: string | null, self?: boolean | null, virtual?: boolean | null, id: string, name: string, handle?: string | null, distro?: ClusterDistro | null, upgradePlan?: { __typename?: 'ClusterUpgradePlan', compatibilities?: boolean | null, deprecations?: boolean | null, incompatibilities?: boolean | null } | null, provider?: { __typename?: 'ClusterProvider', name: string, cloud: string } | null } | null };
 
-export type ClusterRestoreFragment = { __typename?: 'ClusterRestore', id: string, status: RestoreStatus, insertedAt?: string | null, updatedAt?: string | null, backup?: { __typename?: 'ClusterBackup', id: string, garbageCollected?: boolean | null, insertedAt?: string | null, updatedAt?: string | null, cluster?: { __typename?: 'Cluster', protect?: boolean | null, deletedAt?: string | null, version?: string | null, currentVersion?: string | null, self?: boolean | null, virtual?: boolean | null, id: string, name: string, handle?: string | null, distro?: ClusterDistro | null, upgradePlan?: { __typename?: 'ClusterUpgradePlan', compatibilities?: boolean | null, deprecations?: boolean | null, incompatibilities?: boolean | null } | null, provider?: { __typename?: 'ClusterProvider', name: string, cloud: string } | null } | null } | null };
-
 export type ObjectStoresQueryVariables = Exact<{
   after?: InputMaybe<Scalars['String']['input']>;
   first?: InputMaybe<Scalars['Int']['input']>;
@@ -23609,17 +23611,6 @@ export type ClusterBackupsQueryVariables = Exact<{
 
 export type ClusterBackupsQuery = { __typename?: 'RootQueryType', clusterBackups?: { __typename?: 'ClusterBackupConnection', pageInfo: { __typename?: 'PageInfo', hasNextPage: boolean, endCursor?: string | null, hasPreviousPage: boolean, startCursor?: string | null }, edges?: Array<{ __typename?: 'ClusterBackupEdge', node?: { __typename?: 'ClusterBackup', id: string, garbageCollected?: boolean | null, insertedAt?: string | null, updatedAt?: string | null, cluster?: { __typename?: 'Cluster', protect?: boolean | null, deletedAt?: string | null, version?: string | null, currentVersion?: string | null, self?: boolean | null, virtual?: boolean | null, id: string, name: string, handle?: string | null, distro?: ClusterDistro | null, upgradePlan?: { __typename?: 'ClusterUpgradePlan', compatibilities?: boolean | null, deprecations?: boolean | null, incompatibilities?: boolean | null } | null, provider?: { __typename?: 'ClusterProvider', name: string, cloud: string } | null } | null } | null } | null> | null } | null };
 
-export type ClusterRestoresQueryVariables = Exact<{
-  after?: InputMaybe<Scalars['String']['input']>;
-  first?: InputMaybe<Scalars['Int']['input']>;
-  before?: InputMaybe<Scalars['String']['input']>;
-  last?: InputMaybe<Scalars['Int']['input']>;
-  clusterId: Scalars['ID']['input'];
-}>;
-
-
-export type ClusterRestoresQuery = { __typename?: 'RootQueryType', clusterRestores?: { __typename?: 'ClusterRestoreConnection', pageInfo: { __typename?: 'PageInfo', hasNextPage: boolean, endCursor?: string | null, hasPreviousPage: boolean, startCursor?: string | null }, edges?: Array<{ __typename?: 'ClusterRestoreEdge', node?: { __typename?: 'ClusterRestore', id: string, status: RestoreStatus, insertedAt?: string | null, updatedAt?: string | null, backup?: { __typename?: 'ClusterBackup', id: string, garbageCollected?: boolean | null, insertedAt?: string | null, updatedAt?: string | null, cluster?: { __typename?: 'Cluster', protect?: boolean | null, deletedAt?: string | null, version?: string | null, currentVersion?: string | null, self?: boolean | null, virtual?: boolean | null, id: string, name: string, handle?: string | null, distro?: ClusterDistro | null, upgradePlan?: { __typename?: 'ClusterUpgradePlan', compatibilities?: boolean | null, deprecations?: boolean | null, incompatibilities?: boolean | null } | null, provider?: { __typename?: 'ClusterProvider', name: string, cloud: string } | null } | null } | null } | null } | null> | null } | null };
-
 export type CreateObjectStoreMutationVariables = Exact<{
   attributes: ObjectStoreAttributes;
 }>;
@@ -23656,13 +23647,6 @@ export type DelinkBackupsMutationVariables = Exact<{
 
 
 export type DelinkBackupsMutation = { __typename?: 'RootMutationType', delinkBackups?: { __typename?: 'Cluster', self?: boolean | null, virtual?: boolean | null, id: string, name: string, handle?: string | null, distro?: ClusterDistro | null, upgradePlan?: { __typename?: 'ClusterUpgradePlan', compatibilities?: boolean | null, deprecations?: boolean | null, incompatibilities?: boolean | null } | null, provider?: { __typename?: 'ClusterProvider', name: string, cloud: string } | null } | null };
-
-export type CreateClusterRestoreMutationVariables = Exact<{
-  backupId: Scalars['ID']['input'];
-}>;
-
-
-export type CreateClusterRestoreMutation = { __typename?: 'RootMutationType', createClusterRestore?: { __typename?: 'ClusterRestore', id: string, status: RestoreStatus, insertedAt?: string | null, updatedAt?: string | null, backup?: { __typename?: 'ClusterBackup', id: string, garbageCollected?: boolean | null, insertedAt?: string | null, updatedAt?: string | null, cluster?: { __typename?: 'Cluster', protect?: boolean | null, deletedAt?: string | null, version?: string | null, currentVersion?: string | null, self?: boolean | null, virtual?: boolean | null, id: string, name: string, handle?: string | null, distro?: ClusterDistro | null, upgradePlan?: { __typename?: 'ClusterUpgradePlan', compatibilities?: boolean | null, deprecations?: boolean | null, incompatibilities?: boolean | null } | null, provider?: { __typename?: 'ClusterProvider', name: string, cloud: string } | null } | null } | null } | null };
 
 export type PageInfoFragment = { __typename?: 'PageInfo', hasNextPage: boolean, endCursor?: string | null, hasPreviousPage: boolean, startCursor?: string | null };
 
@@ -31980,46 +31964,6 @@ export type ClusterBackupsQueryHookResult = ReturnType<typeof useClusterBackupsQ
 export type ClusterBackupsLazyQueryHookResult = ReturnType<typeof useClusterBackupsLazyQuery>;
 export type ClusterBackupsSuspenseQueryHookResult = ReturnType<typeof useClusterBackupsSuspenseQuery>;
 export type ClusterBackupsQueryResult = Apollo.QueryResult<ClusterBackupsQuery, ClusterBackupsQueryVariables>;
-
-/**
- * __useClusterRestoresQuery__
- *
- * To run a query within a React component, call `useClusterRestoresQuery` and pass it any options that fit your needs.
- * When your component renders, `useClusterRestoresQuery` returns an object from Apollo Client that contains loading, error, and data properties
- * you can use to render your UI.
- *
- * @param baseOptions options that will be passed into the query, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options;
- *
- * @example
- * const { data, loading, error } = useClusterRestoresQuery({
- *   variables: {
- *      after: // value for 'after'
- *      first: // value for 'first'
- *      before: // value for 'before'
- *      last: // value for 'last'
- *      clusterId: // value for 'clusterId'
- *   },
- * });
- */
-export function useClusterRestoresQuery(baseOptions: Apollo.QueryHookOptions<ClusterRestoresQuery, ClusterRestoresQueryVariables> & ({ variables: ClusterRestoresQueryVariables; skip?: boolean; } | { skip: boolean; }) ) {
-        const options = {...defaultOptions, ...baseOptions}
-        return Apollo.useQuery<ClusterRestoresQuery, ClusterRestoresQueryVariables>(Operations.ClusterRestores, options);
-      }
-export function useClusterRestoresLazyQuery(baseOptions?: Apollo.LazyQueryHookOptions<ClusterRestoresQuery, ClusterRestoresQueryVariables>) {
-          const options = {...defaultOptions, ...baseOptions}
-          return Apollo.useLazyQuery<ClusterRestoresQuery, ClusterRestoresQueryVariables>(Operations.ClusterRestores, options);
-        }
-// @ts-ignore
-export function useClusterRestoresSuspenseQuery(baseOptions?: Apollo.SuspenseQueryHookOptions<ClusterRestoresQuery, ClusterRestoresQueryVariables>): Apollo.UseSuspenseQueryResult<ClusterRestoresQuery, ClusterRestoresQueryVariables>;
-export function useClusterRestoresSuspenseQuery(baseOptions?: Apollo.SkipToken | Apollo.SuspenseQueryHookOptions<ClusterRestoresQuery, ClusterRestoresQueryVariables>): Apollo.UseSuspenseQueryResult<ClusterRestoresQuery | undefined, ClusterRestoresQueryVariables>;
-export function useClusterRestoresSuspenseQuery(baseOptions?: Apollo.SkipToken | Apollo.SuspenseQueryHookOptions<ClusterRestoresQuery, ClusterRestoresQueryVariables>) {
-          const options = baseOptions === Apollo.skipToken ? baseOptions : {...defaultOptions, ...baseOptions}
-          return Apollo.useSuspenseQuery<ClusterRestoresQuery, ClusterRestoresQueryVariables>(Operations.ClusterRestores, options);
-        }
-export type ClusterRestoresQueryHookResult = ReturnType<typeof useClusterRestoresQuery>;
-export type ClusterRestoresLazyQueryHookResult = ReturnType<typeof useClusterRestoresLazyQuery>;
-export type ClusterRestoresSuspenseQueryHookResult = ReturnType<typeof useClusterRestoresSuspenseQuery>;
-export type ClusterRestoresQueryResult = Apollo.QueryResult<ClusterRestoresQuery, ClusterRestoresQueryVariables>;
 export type CreateObjectStoreMutationFn = Apollo.MutationFunction<CreateObjectStoreMutation, CreateObjectStoreMutationVariables>;
 
 /**
@@ -32152,32 +32096,6 @@ export function useDelinkBackupsMutation(baseOptions?: Apollo.MutationHookOption
 export type DelinkBackupsMutationHookResult = ReturnType<typeof useDelinkBackupsMutation>;
 export type DelinkBackupsMutationResult = Apollo.MutationResult<DelinkBackupsMutation>;
 export type DelinkBackupsMutationOptions = Apollo.BaseMutationOptions<DelinkBackupsMutation, DelinkBackupsMutationVariables>;
-export type CreateClusterRestoreMutationFn = Apollo.MutationFunction<CreateClusterRestoreMutation, CreateClusterRestoreMutationVariables>;
-
-/**
- * __useCreateClusterRestoreMutation__
- *
- * To run a mutation, you first call `useCreateClusterRestoreMutation` within a React component and pass it any options that fit your needs.
- * When your component renders, `useCreateClusterRestoreMutation` returns a tuple that includes:
- * - A mutate function that you can call at any time to execute the mutation
- * - An object with fields that represent the current status of the mutation's execution
- *
- * @param baseOptions options that will be passed into the mutation, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options-2;
- *
- * @example
- * const [createClusterRestoreMutation, { data, loading, error }] = useCreateClusterRestoreMutation({
- *   variables: {
- *      backupId: // value for 'backupId'
- *   },
- * });
- */
-export function useCreateClusterRestoreMutation(baseOptions?: Apollo.MutationHookOptions<CreateClusterRestoreMutation, CreateClusterRestoreMutationVariables>) {
-        const options = {...defaultOptions, ...baseOptions}
-        return Apollo.useMutation<CreateClusterRestoreMutation, CreateClusterRestoreMutationVariables>(Operations.CreateClusterRestore, options);
-      }
-export type CreateClusterRestoreMutationHookResult = ReturnType<typeof useCreateClusterRestoreMutation>;
-export type CreateClusterRestoreMutationResult = Apollo.MutationResult<CreateClusterRestoreMutation>;
-export type CreateClusterRestoreMutationOptions = Apollo.BaseMutationOptions<CreateClusterRestoreMutation, CreateClusterRestoreMutationVariables>;
 
 /**
  * __useCatalogsQuery__
@@ -48684,7 +48602,6 @@ export const namedOperations = {
     ClustersObjectStores: 'ClustersObjectStores',
     ClusterBackup: 'ClusterBackup',
     ClusterBackups: 'ClusterBackups',
-    ClusterRestores: 'ClusterRestores',
     Catalogs: 'Catalogs',
     Catalog: 'Catalog',
     CatalogSearch: 'CatalogSearch',
@@ -49004,7 +48921,6 @@ export const namedOperations = {
     DeleteObjectStore: 'DeleteObjectStore',
     ConfigureBackups: 'ConfigureBackups',
     DelinkBackups: 'DelinkBackups',
-    CreateClusterRestore: 'CreateClusterRestore',
     UpsertCatalog: 'UpsertCatalog',
     DeleteCatalog: 'DeleteCatalog',
     UpdateClusterBindings: 'UpdateClusterBindings',
@@ -49313,7 +49229,6 @@ export const namedOperations = {
     ObjectStore: 'ObjectStore',
     ClustersObjectStores: 'ClustersObjectStores',
     ClusterBackup: 'ClusterBackup',
-    ClusterRestore: 'ClusterRestore',
     PageInfo: 'PageInfo',
     Catalog: 'Catalog',
     CatalogSearchItem: 'CatalogSearchItem',
