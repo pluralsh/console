@@ -274,8 +274,8 @@ func (c *Controller) ReconcileSpares(ctx context.Context, plans SparePlans) erro
 		}
 		jobs = append(jobs, func() error {
 			for range w.missing {
-				// The last attach slot is a box's, which would only have to detach the spare again.
-				if free, err := c.Disks.Free(ctx, w.Node); err != nil || (free >= 0 && free < 2) {
+				// Spares the disk being created for nothing; attachSpare decides.
+				if free, err := c.Disks.Free(ctx, w.Node); err != nil || !roomForSpare(free) {
 					return err
 				}
 				s := w.SpareRecord
@@ -301,7 +301,37 @@ func (c *Controller) ReconcileSpares(ctx context.Context, plans SparePlans) erro
 	return errors.Join(errs...)
 }
 
-// makeSpare creates and attaches a recorded spare, picking up where an earlier try stopped.
+// roomForSpare is whether a node with free attach slots left can take a spare: the last one is a box's, which would
+// only have to detach the spare again. A negative free is a node without a limit.
+func roomForSpare(free int) bool { return free < 0 || free >= 2 }
+
+// attachSpare attaches a created spare unless that would leave its node no attach slot for a box, and reports whether
+// it did. Spares of one node take turns, since each only shows in the node's free slots once it's attached. One an
+// earlier try already attached holds a slot itself, which is as good as free to it. Holds the spare's lock.
+func (c *Controller) attachSpare(ctx context.Context, name, node string) (bool, error) {
+	defer c.spareNodes.lock(node)()
+	free, err := c.Disks.Free(ctx, node)
+	if err != nil {
+		return false, err
+	}
+	if free >= 0 {
+		attached, err := c.Disks.Attached(ctx, name, node)
+		if err != nil {
+			return false, err
+		}
+		if attached {
+			free++
+		}
+	}
+	if !roomForSpare(free) {
+		return false, nil
+	}
+	_, err = c.Disks.Attach(ctx, name, node)
+	return err == nil, err
+}
+
+// makeSpare creates and attaches a recorded spare, picking up where an earlier try stopped, and drops it when its node
+// has no attach slot to spare any more.
 func (c *Controller) makeSpare(ctx context.Context, name string) error {
 	defer c.spares.lock(name)()
 	s, err := c.Store.GetSpare(ctx, name)
@@ -312,8 +342,13 @@ func (c *Controller) makeSpare(ctx context.Context, name string) error {
 	if err != nil {
 		return fmt.Errorf("creating spare disk %s: %w", name, err)
 	}
-	if _, err := c.Disks.Attach(ctx, name, s.Node); err != nil {
+	attached, err := c.attachSpare(ctx, name, s.Node)
+	if err != nil {
 		return fmt.Errorf("attaching spare disk %s: %w", name, err)
+	}
+	if !attached {
+		_, err := c.dropSpareLocked(ctx, name, false)
+		return err
 	}
 	s.CapacityBytes, s.Ready = max(s.CapacityBytes, size), true
 	if err := c.Store.PutSpare(ctx, s); err != nil {

@@ -55,9 +55,11 @@ type Controller struct {
 	volumes  keyedLock
 	seeds    keyedLock
 	// spares are only taken with tryLock while holding a volume's lock.
-	spares   keyedLock
-	kickOnce sync.Once
-	kicks    chan struct{}
+	spares keyedLock
+	// spareNodes let one spare at a time count a node's free attach slots and take one. Taken after a spare's lock.
+	spareNodes keyedLock
+	kickOnce   sync.Once
+	kicks      chan struct{}
 }
 
 // SetProvider records the latest preflight. Until one passes, the controller creates and attaches nothing.

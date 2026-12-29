@@ -48,6 +48,7 @@ type fakeDisks struct {
 	noWorkers    map[string]bool
 	workers      map[string][]string // pool -> nodes
 	workersErr   error
+	attachTakes  time.Duration
 	// mu guards the fake for spares, which are made concurrently.
 	mu sync.Mutex
 }
@@ -58,6 +59,12 @@ func (f *fakeDisks) NodeHasWorkers(_ context.Context, node string) (bool, error)
 
 func (f *fakeDisks) WorkerNodes(_ context.Context, pool string) ([]string, error) {
 	return f.workers[pool], f.workersErr
+}
+
+func (f *fakeDisks) Attached(_ context.Context, disk, node string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.attached[disk] == node, nil
 }
 
 func (f *fakeDisks) Free(_ context.Context, node string) (int, error) {
@@ -118,6 +125,7 @@ func (f *fakeDisks) Reachable(_ context.Context, disk, node string) (bool, error
 }
 
 func (f *fakeDisks) Attach(_ context.Context, disk, node string) (string, error) {
+	time.Sleep(f.attachTakes)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if _, ok := f.disks[disk]; !ok {

@@ -42,6 +42,8 @@ type Disks interface {
 	Detach(ctx context.Context, disk, node string) error
 	// Free reports how many more of the provider's disks node can attach, or -1 when it doesn't say.
 	Free(ctx context.Context, node string) (int, error)
+	// Attached reports whether the disk holds one of node's attach slots.
+	Attached(ctx context.Context, disk, node string) (bool, error)
 	// NodeHasWorkers reports whether node runs a Substrate worker, so a box released there can resume there.
 	NodeHasWorkers(ctx context.Context, node string) (bool, error)
 	// WorkerNodes are the nodes running a worker of the Substrate WorkerPool pool (namespace/name).
@@ -381,6 +383,20 @@ func (k *KubeDisks) Free(ctx context.Context, node string) (int, error) {
 		}
 	}
 	return max(limit, 0), nil
+}
+
+func (k *KubeDisks) Attached(ctx context.Context, disk, node string) (bool, error) {
+	pv, err := k.volume(ctx, disk)
+	if err != nil {
+		return false, err
+	}
+	var list storagev1.VolumeAttachmentList
+	if err := k.Client.List(ctx, &list); err != nil {
+		return false, status.Errorf(codes.Internal, "listing VolumeAttachments: %v", err)
+	}
+	return slices.ContainsFunc(list.Items, func(va storagev1.VolumeAttachment) bool {
+		return va.Spec.NodeName == node && ptr.Deref(va.Spec.Source.PersistentVolumeName, "") == pv.Name
+	}), nil
 }
 
 // NodeHasWorkers counts a worker pod that is still starting, so a disk released on a node that's getting a worker

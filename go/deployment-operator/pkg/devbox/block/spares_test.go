@@ -351,6 +351,60 @@ func TestSparesGiveUpTheirAttachSlotToHomes(t *testing.T) {
 	}
 }
 
+// Two runners share a node with two free slots: only one of their spares fits, however their jobs interleave.
+func TestSparesOfTwoRunnersLeaveANodesLastSlot(t *testing.T) {
+	for range 10 {
+		c, d, _ := spareController(t)
+		d.attachTakes = 5 * time.Millisecond
+		d.limits = map[string]int{"node-a": 2}
+		if err := c.Store.PutSeed(context.Background(), &SeedRecord{Name: "golden.other", Claim: "gone", SnapshotID: "snap-other", Group: "ns"}); err != nil {
+			t.Fatal(err)
+		}
+		both := func(ctx context.Context) ([]SparePlan, error) {
+			a, _ := planned(spareSeed)(ctx)
+			b, _ := planned("golden.other")(ctx)
+			return append(a, b...), nil
+		}
+		spares := keepSpares(t, c, both)
+		if len(spares) != 1 || !spares[0].Ready || len(d.attached) != 1 || len(d.disks) != 1 {
+			t.Fatalf("want one spare and one free slot, got %+v attached %v", spares, d.attached)
+		}
+	}
+}
+
+func TestAnUnfinishedSpareChecksForRoomAgain(t *testing.T) {
+	for name, tc := range map[string]struct {
+		attached bool
+		limit    int
+		kept     bool
+	}{
+		"not attached, room left":           {false, 2, true},
+		"not attached, last slot":           {false, 1, false},
+		"attached, one slot left":           {true, 2, true},
+		"attached, in the last slot itself": {true, 1, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, d, _ := spareController(t)
+			spare := keepSpares(t, c, planned(spareSeed))[0]
+			spare.Ready = false
+			if err := c.Store.PutSpare(context.Background(), spare); err != nil {
+				t.Fatal(err)
+			}
+			if !tc.attached {
+				delete(d.attached, spare.Name)
+			}
+			d.limits = map[string]int{"node-a": tc.limit}
+			spares := keepSpares(t, c, planned(spareSeed))
+			if tc.kept && (len(spares) != 1 || spares[0].Name != spare.Name || !spares[0].Ready) {
+				t.Fatalf("the spare should be finished, got %+v", spares)
+			}
+			if _, left := d.disks[spare.Name]; !tc.kept && (len(spares) != 0 || left || len(d.attached) != 0) {
+				t.Fatalf("the spare should go, got %+v attached %v", spares, d.attached)
+			}
+		})
+	}
+}
+
 func TestSparePlansComeFromTheRunnersClass(t *testing.T) {
 	class := func(name, provisioner, spares string) *storagev1.StorageClass {
 		sc := &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: name}, Provisioner: provisioner, Parameters: spareClass}
@@ -403,5 +457,17 @@ func TestKubeStoreKeepsSpares(t *testing.T) {
 	}
 	if got, err := k.GetSpare(ctx, want.Name); got != nil || err != nil {
 		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
+func TestKubeDisksFindADisksAttachment(t *testing.T) {
+	pv := &corev1.PersistentVolume{ObjectMeta: metav1.ObjectMeta{Name: "pv-1"}}
+	pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "disk", Namespace: "ate-system"}, Spec: corev1.PersistentVolumeClaimSpec{VolumeName: "pv-1"}}
+	va := &storagev1.VolumeAttachment{ObjectMeta: metav1.ObjectMeta{Name: "a"}, Spec: storagev1.VolumeAttachmentSpec{NodeName: "node-a", Source: storagev1.VolumeAttachmentSource{PersistentVolumeName: &pv.Name}}}
+	k := &KubeDisks{Client: fake.NewClientBuilder().WithObjects(pv, pvc, va).Build(), Namespace: "ate-system", Log: logr.Discard()}
+	for node, want := range map[string]bool{"node-a": true, "node-b": false} {
+		if got, err := k.Attached(context.Background(), "disk", node); err != nil || got != want {
+			t.Fatalf("attached to %s = %v, %v, want %v", node, got, err, want)
+		}
 	}
 }
