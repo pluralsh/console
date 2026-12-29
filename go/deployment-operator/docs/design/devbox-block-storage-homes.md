@@ -364,6 +364,16 @@ node. A table reload keeps the slot's device number, so the worker's grant stays
 crashes the actor's resume; the gateway reverts it to its last snapshot. Seeds keep their volume mode, since a
 claim can't change mode through a snapshot.
 
+A home started from a snapshot whose filesystem already fills its disk needs none of that preparation, so stage only
+reads its superblock. The mount took 3-7s of a boot: the golden snapshot is taken with the guest's filesystem mounted,
+so the node replayed its journal from a disk still being fetched from the snapshot, while the restored guest had the
+same filesystem mounted in memory. A guest that boots cold replays the journal itself.
+
+The kubelet adds up to `nodeStatusUpdateFrequency` (10s by default) to every attach of a disk new to the node: it
+doesn't look at an attached volume until a node status sync has reported it in use. Lowering it to 1s on devbox nodes
+takes most of that out of a boot. Set `nodeStatusReportFrequency: 5m` with it, since that otherwise follows it and every
+sync would write the node's status.
+
 Substrate keeps a BLOCK volume out of every snapshot, so it resumes a snapshot whose memory predates the disk's
 latest writes without memory (`blockUsedAfterGeneration`).
 

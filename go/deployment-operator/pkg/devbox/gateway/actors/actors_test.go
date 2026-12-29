@@ -494,3 +494,25 @@ func TestSetTemplateRevertsACrashedActor(t *testing.T) {
 		t.Fatalf("calls = %v", fake.CallsSnapshot())
 	}
 }
+
+// Backing off exponentially left a box asleep for seconds after a warm actor gave its slot back.
+func TestResumeOfAnInstanceKeepsAskingForRoomWithoutBackingOff(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, fake := newClient(t)
+	demand := &recordedDemand{}
+	c.WithDemand(demand)
+	ref := actors.Ref{Atespace: "rs-1", Name: "i-abc"}
+	if _, err := c.CreateActor(ctx, actors.Spec{Ref: ref, Template: "t"}); err != nil {
+		t.Fatal(err)
+	}
+	// at the test's 10ms interval, 20 waits take about 200ms steady but far past ctx when each doubles the last
+	fake.FailResume = status.Error(codes.ResourceExhausted, "no worker has room for the actor")
+	fake.FailResumeTimes = 20
+	if err := c.Resume(ctx, ref); err != nil {
+		t.Fatal(err)
+	}
+	if len(demand.wants) != 1 {
+		t.Fatalf("demand was recorded %d times in a short wait, want once", len(demand.wants))
+	}
+}
