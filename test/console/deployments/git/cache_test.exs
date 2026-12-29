@@ -48,6 +48,14 @@ defmodule Console.Deployments.Git.CacheTest do
       do: assert {:error, "path " <> _} = fetch(ctx, folder)
   end
 
+  test "it checks symlinks found within symlinked directories, and skips broken ones", ctx do
+    File.ln_s!(Path.join(ctx.repo, "../outside"), Path.join(ctx.repo, "charts/app/nested"))
+    File.ln_s!("missing", Path.join(ctx.repo, "charts/app/broken"))
+
+    assert fetch(ctx, "inner") == {:ok, %{"values.yaml" => "inside"}}
+    assert fetch(ctx, "charts") == {:ok, %{"app/values.yaml" => "inside"}}
+  end
+
   test "it rejects folders and files outside of the checkout", ctx do
     for folder <- ["../outside", "charts/../../outside", "outer"],
       do: assert {:error, "path " <> _} = fetch(ctx, folder)
