@@ -188,10 +188,11 @@ The zone is chosen once, when the gateway creates the instance's actor:
    zone's pool, and the proxy creates the disk in that worker's zone at `ControllerPublishVolume`. The disk and its
    box can't end up in different zones.
 
-Golden boots, probes and warm actors aren't pinned, and they don't need to be: each runs once, so its disk is
+Golden boots and probes aren't pinned, and they don't need to be: each runs once, so its disk is
 created wherever it first runs. The seed snapshot the golden boot leaves behind is regional, so it seeds every
-zone. Substrate runs golden boots itself, so the gateway couldn't pin them anyway. For a warm actor, this costs one
-disk created from the seed and deleted per warm boot.
+zone. Substrate runs golden boots itself, so the gateway couldn't pin them anyway. A warm actor is
+pinned to the zone of the node it warms, since it may only boot where it leaves a slot free for the zone's
+instances. It costs one disk created from the seed and deleted per warm boot.
 
 Dropping a zone from the runner's zones keeps its pool while it still holds homes, so those boxes can resume,
 but no new box goes there. Once it holds none, the pool is deleted. Moving a runner from one pool to zones keeps
