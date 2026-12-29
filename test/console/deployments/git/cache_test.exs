@@ -37,6 +37,17 @@ defmodule Console.Deployments.Git.CacheTest do
     assert fetch(ctx, ".", ["README.md", "inner/values.yaml"]) == {:ok, %{"README.md" => "readme", "inner/values.yaml" => "inside"}}
   end
 
+  test "it resolves symlinks before the parent segments after them", ctx do
+    File.write!(Path.join(ctx.repo, "charts/README.md"), "charts readme")
+
+    assert {:ok, %{"README.md" => "charts readme", "app/values.yaml" => "inside"}} = fetch(ctx, "inner/..")
+    assert {:ok, files} = fetch(ctx, ".", ["inner/../README.md"])
+    assert Map.values(files) == ["charts readme"]
+
+    for folder <- ["outer/..", "outer/../repo/../outside", "inner/../../.."],
+      do: assert {:error, "path " <> _} = fetch(ctx, folder)
+  end
+
   test "it rejects folders and files outside of the checkout", ctx do
     for folder <- ["../outside", "charts/../../outside", "outer"],
       do: assert {:error, "path " <> _} = fetch(ctx, folder)

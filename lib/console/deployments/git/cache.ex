@@ -287,7 +287,7 @@ defmodule Console.Deployments.Git.Cache do
   end
 
   # repos can symlink directories elsewhere in themselves, but not out of the checkout
-  defp contained?(dir, path), do: match?({:ok, _}, SafePath.join(dir, Path.relative_to(path, dir)))
+  defp contained?(dir, path), do: match?({:ok, _}, SafePath.join(dir, String.replace_prefix(path, dir, "")))
 
   defp tar_files(files, tgz_file) do
     to_charlist(tgz_file)

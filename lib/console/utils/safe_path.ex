@@ -6,18 +6,21 @@ defmodule Console.Utils.SafePath do
 
   @doc """
   Joins a path to a directory, failing if it'd leave it through `..` or a symlink.  A leading `/` means the directory itself.
+  Symlinks are resolved before any `..` following them, like the OS does, so the path isn't normalized first.
   """
   @spec join(binary, binary) :: {:ok, binary} | error
   def join(dir, path) do
-    with {:ok, relative} <- normalize(path),
-         {:ok, _} <- Path.safe_relative(relative, dir) do
-      {:ok, Path.join(dir, relative)}
-    else
+    relative = String.trim_leading(path, "/")
+    case Path.safe_relative(relative, dir) do
+      {:ok, _} -> {:ok, Path.join(dir, relative)}
       _ -> {:error, "path #{path} is outside of the repository"}
     end
   end
 
-  @doc "Collapses the `.` and `..` segments of a path, failing if it climbs above where it started"
+  @doc """
+  Collapses the `.` and `..` segments of a path, failing if it climbs above where it started.  It doesn't know about
+  symlinks, so it's only for validating a path before there's a directory to check it against.
+  """
   @spec normalize(binary) :: {:ok, binary} | :error
   def normalize(path) do
     Path.split(path)
