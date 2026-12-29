@@ -749,7 +749,7 @@ defmodule Console.GraphQl.Deployments.ServiceQueriesTest do
         cluster = insert(:cluster)
         for _ <- 1..size, do: agent_service(cluster, size)
 
-        {found, queries} = count_queries(fn ->
+        {found, queries} = track_queries(fn ->
           {:ok, %{data: %{"pagedClusterServices" => found}} = res} = run_query(query, %{"first" => 100}, %{cluster: cluster})
           refute res[:errors]
           from_connection(found)
@@ -762,7 +762,7 @@ defmodule Console.GraphQl.Deployments.ServiceQueriesTest do
           assert Enum.all?(svc["imports"], & [%{"value" => "hidden-output", "secret" => true}] = &1["outputs"])
         end
 
-        queries
+        length(queries)
       end
 
       assert few > 0
@@ -777,20 +777,6 @@ defmodule Console.GraphQl.Deployments.ServiceQueriesTest do
         stack = insert(:stack)
         Console.Repo.insert!(%Console.Schema.StackOutput{stack_id: stack.id, name: "private", value: "hidden-output", secret: true})
         Console.Repo.insert!(%Console.Schema.ServiceImport{service_id: service.id, stack_id: stack.id})
-      end
-    end
-
-    # dataloader queries from tasks, so they're told apart by the process that started them
-    defp count_queries(fun) do
-      {me, handler, counter} = {self(), "count-queries-#{inspect(self())}", :counters.new(1, [])}
-      :telemetry.attach(handler, [:console, :repo, :query], fn _, _, _, _ ->
-        if me in [self() | Process.get(:"$callers", [])], do: :counters.add(counter, 1, 1)
-      end, nil)
-
-      try do
-        {fun.(), :counters.get(counter, 1)}
-      after
-        :telemetry.detach(handler)
       end
     end
   end
