@@ -286,7 +286,7 @@ func revisionsToWarm(r *core.Runner, list []*ateapi.Actor) []revision {
 		}
 	}
 	delete(uses, r.Template)
-	var out []revision
+	out := make([]revision, 0, len(uses))
 	for t := range uses {
 		out = append(out, byTemplate[t])
 	}
