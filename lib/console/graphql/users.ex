@@ -664,6 +664,10 @@ defmodule Console.GraphQl.Users do
 
     field :create_invite, :invite do
       middleware Authenticated
+      middleware Scope,
+        resource: :user,
+        action: :write
+      middleware AdminRequired
       middleware Sandboxed
       arg :attributes, non_null(:invite_attributes)
 

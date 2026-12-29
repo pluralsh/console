@@ -207,10 +207,16 @@ defmodule Console.GraphQl.UserMutationsTest do
             email
           }
         }
-      """, %{"email" => "someone@example.com"}, %{current_user: insert(:user)})
+      """, %{"email" => "someone@example.com"}, %{current_user: admin_user()})
 
       assert invite["secureId"]
       assert invite["email"] == "someone@example.com"
+    end
+
+    test "only admins can create one" do
+      {:ok, %{errors: [_ | _]}} = run_query("""
+        mutation { createInvite(attributes: {email: "someone@example.com"}) { secureId } }
+      """, %{}, %{current_user: insert(:user)})
     end
   end
 
