@@ -676,6 +676,9 @@ defmodule Console.GraphQl.Users do
 
     field :create_user, :user do
       middleware Authenticated
+      middleware Scope,
+        resource: :user,
+        action: :write
       middleware AdminRequired
       arg :attributes, non_null(:user_attributes)
 
@@ -684,10 +687,10 @@ defmodule Console.GraphQl.Users do
 
     field :create_service_account, :user do
       middleware Authenticated
-      middleware AdminRequired
       middleware Scope,
         resource: :user,
         action: :write
+      middleware AdminRequired
       arg :attributes, non_null(:service_account_attributes)
 
       resolve &User.create_service_account/2
@@ -695,10 +698,10 @@ defmodule Console.GraphQl.Users do
 
     field :update_service_account, :user do
       middleware Authenticated
-      middleware AdminRequired
       middleware Scope,
         resource: :user,
         action: :write
+      middleware AdminRequired
       arg :id,         non_null(:id)
       arg :attributes, non_null(:service_account_attributes)
 
@@ -707,6 +710,9 @@ defmodule Console.GraphQl.Users do
 
     field :update_user, :user do
       middleware Authenticated
+      middleware Scope,
+        resource: :user,
+        action: :write
       middleware Sandboxed
       arg :id, :id
       arg :attributes, non_null(:user_attributes)
@@ -716,6 +722,9 @@ defmodule Console.GraphQl.Users do
 
     field :upsert_user, :user do
       middleware Authenticated
+      middleware Scope,
+        resource: :user,
+        action: :write
       middleware AdminRequired
       arg :attributes, non_null(:user_attributes)
 
@@ -724,6 +733,9 @@ defmodule Console.GraphQl.Users do
 
     field :delete_user, :user do
       middleware Authenticated
+      middleware Scope,
+        resource: :user,
+        action: :write
       middleware AdminRequired
       arg :id, non_null(:id)
 
@@ -747,11 +759,11 @@ defmodule Console.GraphQl.Users do
 
     field :create_group, :group do
       middleware Authenticated
-      middleware AdminRequired
-      middleware Sandboxed
       middleware Scope,
         resource: :user,
         action: :write
+      middleware AdminRequired
+      middleware Sandboxed
       arg :attributes, non_null(:group_attributes)
       arg :user_ids,   list_of(non_null(:id)), description: "optional list of user ids to add as initial members"
 
@@ -760,11 +772,11 @@ defmodule Console.GraphQl.Users do
 
     field :delete_group, :group do
       middleware Authenticated
-      middleware AdminRequired
-      middleware Sandboxed
       middleware Scope,
         resource: :user,
         action: :write
+      middleware AdminRequired
+      middleware Sandboxed
       arg :group_id, non_null(:id)
 
       safe_resolve &User.delete_group/2
@@ -772,11 +784,11 @@ defmodule Console.GraphQl.Users do
 
     field :update_group, :group do
       middleware Authenticated
-      middleware AdminRequired
-      middleware Sandboxed
       middleware Scope,
         resource: :user,
         action: :write
+      middleware AdminRequired
+      middleware Sandboxed
       arg :group_id, non_null(:id)
       arg :attributes, non_null(:group_attributes)
 
@@ -785,11 +797,11 @@ defmodule Console.GraphQl.Users do
 
     field :create_group_member, :group_member do
       middleware Authenticated
-      middleware AdminRequired
-      middleware Sandboxed
       middleware Scope,
         resource: :user,
         action: :write
+      middleware AdminRequired
+      middleware Sandboxed
       arg :group_id, non_null(:id)
       arg :user_id, non_null(:id)
 
@@ -798,11 +810,11 @@ defmodule Console.GraphQl.Users do
 
     field :delete_group_member, :group_member do
       middleware Authenticated
-      middleware AdminRequired
-      middleware Sandboxed
       middleware Scope,
         resource: :user,
         action: :write
+      middleware AdminRequired
+      middleware Sandboxed
       arg :group_id, non_null(:id)
       arg :user_id, non_null(:id)
 
@@ -811,6 +823,9 @@ defmodule Console.GraphQl.Users do
 
     field :create_role, :role do
       middleware Authenticated
+      middleware Scope,
+        resource: :user,
+        action: :write
       middleware AdminRequired
       middleware Sandboxed
       arg :attributes, non_null(:role_attributes)
@@ -820,6 +835,9 @@ defmodule Console.GraphQl.Users do
 
     field :update_role, :role do
       middleware Authenticated
+      middleware Scope,
+        resource: :user,
+        action: :write
       middleware AdminRequired
       middleware Sandboxed
       arg :id, non_null(:id)
@@ -830,6 +848,9 @@ defmodule Console.GraphQl.Users do
 
     field :delete_role, :role do
       middleware Authenticated
+      middleware Scope,
+        resource: :user,
+        action: :write
       middleware AdminRequired
       middleware Sandboxed
       arg :id, non_null(:id)
@@ -848,6 +869,9 @@ defmodule Console.GraphQl.Users do
     @desc "deletes every access token of the user the management cluster's console controller acts as (console@plural.sh by default), the static credential it used before federation"
     field :remove_root_credentials, :token_wipe do
       middleware Authenticated
+      middleware Scope,
+        resource: :user,
+        action: :write
       middleware AdminRequired
 
       safe_resolve &User.remove_root_credentials/2
@@ -856,6 +880,9 @@ defmodule Console.GraphQl.Users do
     @desc "deletes every access token in the console, for every user"
     field :wipe_access_tokens, :token_wipe do
       middleware Authenticated
+      middleware Scope,
+        resource: :user,
+        action: :write
       middleware AdminRequired
 
       safe_resolve &User.wipe_access_tokens/2
@@ -863,10 +890,10 @@ defmodule Console.GraphQl.Users do
 
     field :create_service_account_token, :access_token do
       middleware Authenticated
-      middleware AdminRequired
       middleware Scope,
         resource: :user,
         action: :write
+      middleware AdminRequired
       arg :id,     non_null(:id)
       arg :scopes, list_of(:scope_attributes)
       arg :expiry, :string, description: "the ttl of the access token, e.g. 1h, 1d, 1w"
@@ -919,10 +946,10 @@ defmodule Console.GraphQl.Users do
 
     field :create_persona, :persona do
       middleware Authenticated
-      middleware AdminRequired
       middleware Scope,
         resource: :user,
         action: :write
+      middleware AdminRequired
       arg :attributes, non_null(:persona_attributes)
 
       resolve &User.create_persona/2
@@ -930,10 +957,10 @@ defmodule Console.GraphQl.Users do
 
     field :update_persona, :persona do
       middleware Authenticated
-      middleware AdminRequired
       middleware Scope,
         resource: :user,
         action: :write
+      middleware AdminRequired
       arg :id,         non_null(:id)
       arg :attributes, non_null(:persona_attributes)
 
@@ -942,10 +969,10 @@ defmodule Console.GraphQl.Users do
 
     field :delete_persona, :persona do
       middleware Authenticated
-      middleware AdminRequired
       middleware Scope,
         resource: :user,
         action: :write
+      middleware AdminRequired
       arg :id, non_null(:id)
 
       resolve &User.delete_persona/2
