@@ -286,6 +286,7 @@ export function DevboxThreadList({
                   return (
                     <ListBoxItem
                       key={action}
+                      size="small"
                       label={ACTION_LABELS[action]}
                       leftContent={ACTION_ICONS[action]}
                       destructive={action === 'delete'}
