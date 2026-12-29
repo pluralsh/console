@@ -26,6 +26,13 @@ defmodule Console.Schema.AccessToken do
     from(t in query, select: t.token)
   end
 
+  @doc "Narrows a query for any resource to the ids a token is limited to"
+  def for_scoped_ids(query, :all), do: query
+  def for_scoped_ids(query, ids) when is_list(ids) do
+    ids = Enum.filter(ids, &match?({:ok, _}, Ecto.UUID.cast(&1)))
+    from(r in query, where: r.id in ^ids)
+  end
+
   def for_user(query \\ __MODULE__, user_id) do
     from(t in query, where: t.user_id == ^user_id)
   end
