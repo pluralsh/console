@@ -117,7 +117,7 @@ Substrate creates volumes before it chooses a worker (see Zones), so:
   `NodeStageVolume` instead of the controller waiting for the anchor to run. A later attach to a node the
   volume's node affinity doesn't admit moves the disk (see Zones).
 - `ControllerUnpublishVolume` releases the disk but leaves its anchor, and so the attachment, on the node for
-  `--detach-delay` (10 minutes), recording when it's due to detach. A full detach measured 17-20s on EBS: about 8-10s
+  `--detach-delay` (60 minutes by default), recording when it's due to detach. A full detach measured 17-20s on EBS: about 8-10s
   for the kubelet to report the disk unmounted and the attach/detach controller to act, then 9-16s for EBS. Since
   Substrate waits for it inside suspend, it was most of the suspend. A resume on the same node within the delay
   finds the disk attached and mounted and skips both the detach and the attach. A publish to another node, or
@@ -229,7 +229,7 @@ together:
 
 Scaling down stays per pool and works as it does today: only idle workers are drained, after `ScaleDownDelay`. A
 zone with no running boxes and no share of the minimum scales to zero. Among idle workers, those on nodes where no
-suspended box will resume go first. For about 30 minutes after a suspend, Substrate keeps the snapshot local and
+suspended box will resume go first. For 60 minutes after a suspend by default, Substrate keeps the snapshot local and
 pins the resume to that node (the actor's `assignedNode`). With the detach delay, the box's disk is still attached
 there too. If the node has no worker, Substrate resumes the box elsewhere and the disk has to detach and reattach
 (about 17s). That happened on devbox-dev: 15s after a box suspended, its worker was drained in favour of an
