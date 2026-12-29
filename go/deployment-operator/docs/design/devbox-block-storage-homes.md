@@ -371,9 +371,8 @@ so the node replayed its journal from a disk still being fetched from the snapsh
 same filesystem mounted in memory. A guest that boots cold replays the journal itself.
 
 The kubelet adds up to `nodeStatusUpdateFrequency` (10s by default) to every attach of a disk new to the node: it
-doesn't look at an attached volume until a node status sync has reported it in use. Lowering it to 1s on devbox nodes
-takes most of that out of a boot. Set `nodeStatusReportFrequency: 5m` with it, since that otherwise follows it and every
-sync would write the node's status.
+doesn't look at an attached volume until a node status sync has reported it in use. Managed Kubernetes mostly doesn't
+let that be changed, so nothing here relies on it.
 
 Substrate keeps a BLOCK volume out of every snapshot, so it resumes a snapshot whose memory predates the disk's
 latest writes without memory (`blockUsedAfterGeneration`).
