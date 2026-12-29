@@ -5,8 +5,8 @@ defmodule ConsoleWeb.Plugs.RemoteIp do
 
   Proxies are assumed to be within the network by default: the header is ignored when the connection itself comes from a
   public address, and otherwise the client is the last public address in it.  A proxy with a public address, like a cdn or
-  google's load balancers, would be taken for the client, and needs `:proxy_hops` (`CONSOLE_PROXY_HOPS`) set to the
-  number of proxies appending to the header, 0 being none.
+  google's load balancers, would be taken for the client, and needs `:proxy_hops` (`CONSOLE_PROXY_HOPS`, or
+  `console.config.proxyHops` in the helm chart) set to the number of entries our proxies append to the header, 0 being none.
   """
   alias RemoteIp.Headers
   alias Console.Utils.Network

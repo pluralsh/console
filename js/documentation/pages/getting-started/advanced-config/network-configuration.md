@@ -50,3 +50,28 @@ externalIngress:
 This will create a second, limited ingress exposing only the APIs listed above via path routing. In this setup, we'd also recommend you leave the KAS service on a similar network as the external ingress. See [Split Agent/Admin APIs](/getting-started/advanced-config/split-agent-admin-apis) for a full walkthrough, including moving an existing console and reaching the private console over Tailscale.
 
 There are still additional tactics you can use to harden this setup. For instance, adding CIDR ranges for the NAT gateways of all the networks your target clusters reside on can provide robust firewalling for the ingresses you've configured.
+
+## Client IPs Behind Proxies
+
+The console uses client IPs in some of its rate limits and in its audit logs. Behind a proxy, it reads that IP from the `X-Forwarded-For` header. Clients can send this header themselves, so only the entries your own proxies append to it can be trusted. `X-Real-IP`, `X-Client-IP` and `Forwarded` are ignored.
+
+By default, the console takes the last public address in the header. That's right as long as every proxy in front of it has a private address. If one of them has a public address, it would be mistaken for the client, and all of your users would share one rate limit. In that case, set `console.config.proxyHops` in the Helm values to the number of entries your proxies append:
+
+```yaml
+console:
+  config:
+    proxyHops: 2
+```
+
+| Setup | `proxyHops` |
+| --- | --- |
+| Ingress controller only (nginx, Traefik) | leave unset |
+| AWS ALB, with or without an ingress controller behind it | leave unset |
+| Google Cloud application load balancer directly to the console (it appends the client's address and its own) | `2` |
+| CDN in front of a single proxy which appends to the header | `2` |
+| CDN in front of an ALB and an ingress controller, which both append to the header | `3` |
+| No proxy at all, clients connect directly | `0` |
+
+Every proxy behind the first one has to append to the header, rather than overwrite it, or the client's address is lost before it reaches the console. Ingress controllers overwrite it by default: with ingress-nginx, set `use-forwarded-headers` and `compute-full-forwarded-for`, and with Traefik, add the upstream proxy's ranges to the entrypoint's `forwardedHeaders.trustedIPs`.
+
+Don't set `proxyHops` higher than the number of entries your proxies append, since clients could then choose the IP they're seen as. To check your setup, compare the IPs in the console's audit logs with your own.

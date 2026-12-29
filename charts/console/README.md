@@ -57,6 +57,23 @@ independent of the Console chart version. The default 8Gi memory limit and
 approximately five-minute startup probe budget allow time for the baked model
 to load on CPU nodes.
 
+## Client IPs behind proxies
+
+The console reads client ips from `X-Forwarded-For` for its rate limits and audit
+logs. By default it takes the last public address in it, which is right when
+every proxy in front of it has a private address. If one has a public address,
+like a CDN or a Google Cloud application load balancer, set
+`console.config.proxyHops` to the number of entries your proxies append:
+
+```yaml
+console:
+  config:
+    proxyHops: 2
+```
+
+See the [network configuration docs](https://docs.plural.sh/getting-started/advanced-config/network-configuration#client-ips-behind-proxies)
+for the value to use in common setups.
+
 ## Workbench filesystem
 
 Workbenches get a persistent filesystem backed by
