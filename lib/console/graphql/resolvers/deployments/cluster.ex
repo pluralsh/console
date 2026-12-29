@@ -4,6 +4,7 @@ defmodule Console.GraphQl.Resolvers.Deployments.Cluster do
   alias Console.Cost.Pr
   alias Console.AI.Stream
   alias Console.Schema.{
+    BootstrapToken,
     User,
     Cluster,
     ClusterProvider,
@@ -85,6 +86,7 @@ defmodule Console.GraphQl.Resolvers.Deployments.Cluster do
          {:ok, _} <- Uniq.UUID.parse(id),
          %Cluster{} <- Clusters.get_cluster(id),
          {:token, %User{} = user} <- {:token, Console.authed_user(token)},
+         {:token, :ok} <- {:token, not_bootstrap(user)},
          {:token, :ok} <- {:token, internal_only(user, token)} do
       {:ok, user}
     else
@@ -95,6 +97,10 @@ defmodule Console.GraphQl.Resolvers.Deployments.Cluster do
   end
 
   def token_exchange(_, _), do: {:error, "invalid token"}
+
+  # bootstrap tokens only register clusters, see `Console.Deployments.BootstrapPolicies`
+  defp not_bootstrap(%User{bootstrap: %BootstrapToken{}}), do: :error
+  defp not_bootstrap(_), do: :ok
 
   # KAS asks this when it can't check a token itself.  The console's own user only gets in with a jwt the console minted
   # to reach the cluster itself, never with an access token or a federated credential's, which can't carry the claim.

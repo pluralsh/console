@@ -1039,6 +1039,13 @@ defmodule Console.GraphQl.Deployments.ClusterQueriesTest do
       end
     end
 
+    test "bootstrap tokens can't be used against a cluster" do
+      token = insert(:bootstrap_token)
+      cluster = insert(:cluster, project: token.project)
+
+      assert {:ok, %{errors: [_ | _]}} = exchange(cluster, token.token)
+    end
+
     test "nobody else needs it" do
       user = insert(:user)
       cluster = insert(:cluster, read_bindings: [%{user_id: user.id}])

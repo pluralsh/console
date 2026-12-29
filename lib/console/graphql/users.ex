@@ -1,7 +1,7 @@
 defmodule Console.GraphQl.Users do
   use Console.GraphQl.Schema.Base
   alias Console.GraphQl.Resolvers.{User, Deployments}
-  alias Console.Middleware.{AllowJwt, Sandboxed}
+  alias Console.Middleware.{AllowJwt, RateLimit, Sandboxed}
   alias Console.Schema.Notification.{Severity, Status}
 
   enum_from_list :permission, Console.Schema.Role, :permissions, []
@@ -608,6 +608,7 @@ defmodule Console.GraphQl.Users do
       middleware AllowJwt
       arg :email,    non_null(:string)
       arg :password, non_null(:string)
+      middleware RateLimit, by: :email
 
       safe_resolve &User.signin_user/2
     end
@@ -621,6 +622,7 @@ defmodule Console.GraphQl.Users do
     field :login_link, :user do
       middleware AllowJwt
       arg :key, non_null(:string)
+      middleware RateLimit
 
       safe_resolve &User.login_link/2
     end
@@ -636,6 +638,7 @@ defmodule Console.GraphQl.Users do
       middleware Sandboxed
       arg :invite_id, non_null(:string)
       arg :attributes, non_null(:user_attributes)
+      middleware RateLimit
 
       safe_resolve &User.signup_user/2
     end

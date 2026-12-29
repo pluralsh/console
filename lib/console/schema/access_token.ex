@@ -40,6 +40,14 @@ defmodule Console.Schema.AccessToken do
     from(t in query, where: t.expires_at < ^Timex.now())
   end
 
+  def unexpired(query \\ __MODULE__) do
+    from(t in query, where: is_nil(t.expires_at) or t.expires_at >= ^Timex.now())
+  end
+
+  @spec expired?(t) :: boolean
+  def expired?(%__MODULE__{expires_at: %DateTime{} = at}), do: Timex.before?(at, Timex.now())
+  def expired?(%__MODULE__{}), do: false
+
   def ordered(query \\ __MODULE__, order \\ [desc: :inserted_at]) do
     from(t in query, order_by: ^order)
   end

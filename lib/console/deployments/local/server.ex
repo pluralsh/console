@@ -62,11 +62,15 @@ defmodule Console.Deployments.Local.Server do
     end
   end
 
+  @doc """
+  Like `fetch/2`, for a reader that also answers its content's digest.  `digest` can come from the client, so it's only
+  used to find a cached file: what's read is always stored under the reader's own digest.
+  """
   @spec fetch_with_sha(binary, function) :: {:ok, SmartFile.t, binary} | error
   def fetch_with_sha(digest, reader) when is_function(reader, 0) do
     with nil <- Cache.find(@table_name, digest),
          {:ok, f, sha} <- reader.(),
-         {:ok, sf} <- GenServer.call(__MODULE__, {:proxy, digest, f}, @timeout) do
+         {:ok, sf} <- GenServer.call(__MODULE__, {:proxy, sha, f}, @timeout) do
       {:ok, sf, sha}
     else
       %Cache.Line{file: fname} -> {:ok, SmartFile.new(fname), digest}
