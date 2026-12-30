@@ -43,7 +43,7 @@ const ListBoxItemInner = styled.div<
   width: 'auto',
   margin: `0 ${theme.spacing.xxsmall}`,
   padding: $small
-    ? `${theme.spacing.xxsmall} ${theme.spacing.xsmall}`
+    ? `6px ${theme.spacing.xsmall}`
     : `${theme.spacing.xsmall} ${theme.spacing.small}`,
   borderRadius: theme.borderRadiuses.medium,
   backgroundColor: 'none',
