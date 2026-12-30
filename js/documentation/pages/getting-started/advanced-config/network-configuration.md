@@ -77,3 +77,30 @@ console:
 Every proxy behind the first one has to append to the header, rather than overwrite it, or the client's address is lost before it reaches the console. Ingress controllers overwrite it by default: with ingress-nginx, set `use-forwarded-headers` and `compute-full-forwarded-for`, and with Traefik, add the upstream proxy's ranges to the entrypoint's `forwardedHeaders.trustedIPs`.
 
 Don't set `proxyHops` higher than the number of entries your proxies append, since clients could then choose the IP they're seen as. To check your setup, compare the IPs in the console's audit logs with your own.
+
+## Private Helm and OCI Registries
+
+The console fetches charts from the Helm and OCI repositories your users configure, so it checks the addresses their hosts resolve to before calling them. This includes any host a repository redirects to, downloads charts from, or gets its tokens from.
+
+By default, a registry on a private address just works. A registry on a public address can only send the console to a private one if the console is hosted privately itself, meaning its own hostname resolves only to private addresses.
+
+To limit which private hosts can be called, list them in the Helm values, as exact hosts or as suffixes with a leading dot:
+
+```yaml
+console:
+  config:
+    privateRegistries:
+      - charts.internal.example.com
+      - .svc.cluster.local
+```
+
+| Address | `privateRegistries` empty | `privateRegistries` set |
+| --- | --- | --- |
+| Public | allowed | allowed |
+| Private | allowed for private registries, or if the console is hosted privately | only if listed |
+| Loopback | refused | only if listed |
+| Cloud metadata and link-local | refused | refused |
+
+Once set, every private host involved has to be listed, even if the console is hosted privately. Entries are hostnames without a scheme, port or path. A refused host fails with `is not an allowed registry host`.
+
+These checks don't replace network policies, which also cover DNS records that change between the check and the connection.

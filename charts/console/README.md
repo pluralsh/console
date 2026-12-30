@@ -74,6 +74,23 @@ console:
 See the [network configuration docs](https://docs.plural.sh/getting-started/advanced-config/network-configuration#client-ips-behind-proxies)
 for the value to use in common setups.
 
+## Private Helm and OCI registries
+
+By default the console can use registries on any private address. To limit which
+private hosts it may call for them, list them in `console.config.privateRegistries`,
+as exact hosts or as suffixes with a leading dot:
+
+```yaml
+console:
+  config:
+    privateRegistries:
+      - charts.internal.example.com
+      - .svc.cluster.local
+```
+
+See the [network configuration docs](https://docs.plural.sh/getting-started/advanced-config/network-configuration#private-helm-and-oci-registries)
+for what's allowed with and without it.
+
 ## Workbench filesystem
 
 Workbenches get a persistent filesystem backed by

@@ -6,8 +6,8 @@ defmodule Console.Utils.RegistryGuard do
   addresses are always refused.  Repositories within private networks are fine by default, since registries are often
   in-cluster, but a public one can only point at a private host, with a redirect, chart url or token realm, if console is
   hosted privately itself, where mixing both is expected.  Once
-  `:private_registries` (`CONSOLE_PRIVATE_REGISTRIES`) is set only the hosts listed there can be private.  Loopback always
-  has to be listed.
+  `:private_registries` (`CONSOLE_PRIVATE_REGISTRIES`, or `console.config.privateRegistries` in the helm chart) is set only
+  the hosts listed there can be private.  Loopback always has to be listed.
 
   The connection resolves the host again after this has, so a dns server alternating its answers isn't covered, for which
   a network policy is needed.

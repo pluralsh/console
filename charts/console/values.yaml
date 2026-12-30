@@ -137,6 +137,14 @@ console:
     # See https://docs.plural.sh/getting-started/advanced-config/network-configuration#client-ips-behind-proxies
     proxyHops: ~
 
+    # privateRegistries lists the only hosts with private addresses the console may call for helm and oci repositories, as
+    # exact hosts or suffixes with a leading dot, e.g. [charts.internal.example.com, .svc.cluster.local].
+    # Include every private host involved, also those a registry redirects to or gets its tokens from.
+    # Leave empty to allow any private registry, though a public one can then only point at private hosts if the console is
+    # hosted privately itself. Public hosts are always allowed, and cloud metadata addresses never are.
+    # See https://docs.plural.sh/getting-started/advanced-config/network-configuration#private-helm-and-oci-registries
+    privateRegistries: []
+
     # cacheAgentQps configures the global QPS limit for pod-local cache agents.
     cacheAgentQps: ~
 
