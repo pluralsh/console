@@ -54,6 +54,7 @@ defmodule Console.Deployments.Helm.AgentCache do
     Tracing.span("helm.index", %{"helm.repository.url" => Tracing.sanitize_url(repo.url)}, fn ->
       case Client.index(client, prev) do
         {:ok, idx} -> {:ok, sweep(%{cache | index: idx}, changed?(prev, idx))}
+        {:error, {:invalid_url, err}} -> {:error, err}
         _ -> {:error, "could not fetch index"}
       end
     end)

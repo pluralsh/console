@@ -94,6 +94,21 @@ defmodule Console.Utils.RegistryGuardTest do
       assert {:error, _} = Helm.Client.index(client)
     end
 
+    test "it won't fetch an index with a url that chooses its own path" do
+      for url <- ["http://10.0.0.1/admin?x=", "http://10.0.0.1/admin#", "http://10.0.0.1/admin?"] do
+        client = helm(url, fn _ -> flunk("requested") end)
+
+        assert {:error, {:invalid_url, err}} = Helm.Client.index(client)
+        assert err =~ "query string or fragment"
+      end
+    end
+
+    test "it can still download a chart with a signed url" do
+      client = helm("http://8.8.8.8", &Plug.Conn.send_resp(&1, 200, &1.query_string))
+
+      assert {:ok, %{body: ["sig=abc"]}} = Helm.Client.download(client, "https://8.8.4.4/chart.tgz?sig=abc", [])
+    end
+
     test "it won't download a chart from one" do
       client = helm("http://8.8.8.8", fn _ -> flunk("requested") end)
 

@@ -103,4 +103,6 @@ console:
 
 Once set, every private host involved has to be listed, even if the console is hosted privately. Entries are hostnames without a scheme, port or path. A refused host fails with `is not an allowed registry host`.
 
+Helm repository URLs can't have a query string or fragment, since the console adds `/index.yaml` to them. OCI URLs and the chart download links within an index aren't affected.
+
 These checks don't replace network policies, which also cover DNS records that change between the check and the connection.
