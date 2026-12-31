@@ -60,8 +60,8 @@ defmodule Console.Schema.Group do
   # - `kubeadm:` has kubeadm:cluster-admins, which kubeadm binds to cluster-admin
   # - the rest are the prefixes EKS refuses in access entries, since it reserves them for itself
   @reserved_prefixes ~w(system: kubeadm: eks: aws: amazon: iam:)
-  # unprefixed groups managed openshift (dedicated and rosa) binds, cluster-admins to cluster-admin itself
-  @reserved_names ~w(cluster-admins dedicated-admins)
+  # Managed openshift also binds cluster-admins and dedicated-admins, which are too common to refuse, so KAS drops those when
+  # impersonating a user on an openshift cluster instead, see `WithoutDistroGroups` there
 
   @doc """
   Whether a group name imitates a kubernetes built-in one, or a temporary credential's without being one.  Surrounding
@@ -71,10 +71,7 @@ defmodule Console.Schema.Group do
   @spec reserved_name?(any) :: boolean
   def reserved_name?(name) when is_binary(name) do
     trimmed = String.trim(name)
-    lowered = String.downcase(trimmed)
-
-    lowered in @reserved_names or String.starts_with?(lowered, @reserved_prefixes) or
-      (jit_name?(trimmed) and not jit_name?(name))
+    String.starts_with?(String.downcase(trimmed), @reserved_prefixes) or (jit_name?(trimmed) and not jit_name?(name))
   end
   def reserved_name?(_), do: false
 
@@ -112,7 +109,7 @@ defmodule Console.Schema.Group do
   # only checked when the name changes, so groups made before this was enforced can still be edited or renamed
   defp validate_reserved(:name, name) do
     case reserved_name?(name) do
-      true -> [name: "is reserved, groups can't imitate kubernetes built-in (#{Enum.join(@reserved_prefixes ++ @reserved_names, ", ")}) or temporary credential ones"]
+      true -> [name: "is reserved, groups can't imitate kubernetes built-in (#{Enum.join(@reserved_prefixes, ", ")}) or temporary credential ones"]
       false -> []
     end
   end

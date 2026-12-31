@@ -608,9 +608,6 @@ defmodule Console.Services.UsersTest do
       "system:cluster-admins",
       "kubeadm:cluster-admins",
       "eks:kube-proxy-windows",
-      "cluster-admins",
-      "dedicated-admins",
-      " Cluster-Admins ",
       "aws:admin",
       "amazon:admin",
       "iam:admin",
@@ -635,7 +632,7 @@ defmodule Console.Services.UsersTest do
     end
 
     test "it allows names which only resemble reserved ones" do
-      for name <- ["system", "systems:masters", "my-system:masters", "org:team", "awsadmins", "cluster-admin", "my-cluster-admins"] do
+      for name <- ["system", "systems:masters", "my-system:masters", "org:team", "awsadmins", "cluster-admins", "dedicated-admins"] do
         {:ok, group} = Users.create_group(%{name: name})
         assert group.name == name
       end
