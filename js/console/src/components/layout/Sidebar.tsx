@@ -526,7 +526,7 @@ const RESIZE_KEYBOARD_STEP_PX = 16
 // Drags the sidebar's right edge: wider or narrower within its expanded range,
 // and past its collapse point to collapse or expand it. Arrow keys step it, and
 // double-clicking resets it.
-function SidebarResizeHandle({
+export function SidebarResizeHandle({
   onResizingChange,
 }: {
   onResizingChange: (isResizing: boolean) => void
