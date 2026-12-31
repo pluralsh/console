@@ -1,5 +1,11 @@
 # Plural Console
 
+> [!IMPORTANT]
+> **This code has moved to [pluralsh/plural](https://github.com/pluralsh/plural).** Please open new issues and pull requests there, including compatibility table contributions.
+>
+> - The Go modules are now at `github.com/pluralsh/plural/go/*`. New versions are only released under that path.
+> - Existing installs can keep using the Helm repository at https://pluralsh.github.io/console, which still gets new chart releases.
+
 ![Console](js/console/public/PluralConsole-background.png)
 
 The Plural Console is the core control plane of the Plural fleet-management platform.  It has a number of key features:
