@@ -100,7 +100,7 @@ defmodule Console.GRPC.Server do
     end
   end
 
-  # the operator guesses the distro whenever it can't read openshift's version, one read before still means openshift
+  # operators used to report a guessed distro if they couldn't read openshift's version, one read before still means openshift
   defp distro(%Cluster{openshift_version: vsn}) when is_binary(vsn), do: "openshift"
   defp distro(%Cluster{pinged_at: nil}), do: nil
   defp distro(%Cluster{distro: distro}) when not is_nil(distro), do: to_string(distro)
