@@ -36,6 +36,7 @@ export function WorkbenchGraphCard({
       <div
         css={{
           display: 'flex',
+          flexWrap: 'wrap',
           alignItems: 'flex-start',
           justifyContent: 'space-between',
           gap: theme.spacing.medium,

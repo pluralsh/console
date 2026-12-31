@@ -8,7 +8,7 @@ import { CloudConnectionCreateForm } from 'components/workbenches/tools/cloud-co
 import { McpServerCreateForm } from 'components/workbenches/tools/mcp-server/McpServerCreateForm'
 import { WorkbenchesIntegrations } from 'components/workbenches/WorkbenchesIntegrations'
 import { WorkbenchesConfiguredTools } from 'components/workbenches/WorkbenchesConfiguredTools'
-import { WorkbenchesUsage } from 'components/workbenches/WorkbenchesUsage'
+import { WorkbenchesUsage } from 'components/workbenches/usage/UsagePage'
 import {
   Workbench,
   WorkbenchTabs,
