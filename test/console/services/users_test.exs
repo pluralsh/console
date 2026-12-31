@@ -451,7 +451,7 @@ defmodule Console.Services.UsersTest do
       refute Users.get_group_by_name(" system:masters")
     end
 
-    test "it still syncs a reserved group which already exists" do
+    test "it doesn't add members to a reserved group which already exists" do
       group = insert(:group, name: "system:masters")
       {:ok, user} = Users.bootstrap_user(%{
         "email" => "someone@example.com",
@@ -459,7 +459,7 @@ defmodule Console.Services.UsersTest do
         "groups" => ["system:masters"],
       })
 
-      assert Users.get_group_member(group.id, user.id)
+      refute Users.get_group_member(group.id, user.id)
     end
 
     test "does not sync groups when the groups claim is empty" do

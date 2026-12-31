@@ -568,10 +568,9 @@ defmodule Console.Services.Users do
     end)
     |> Enum.filter(& &1)
     |> Enum.uniq()
-    # temporary credential groups never have members, and an idp naming one mustn't fail the login either
-    |> Enum.reject(&Group.jit_name?/1)
+    # temporary credential groups never have members and reserved ones can't be made, an idp naming one mustn't fail the login
+    |> Enum.reject(& Group.jit_name?(&1) or Group.reserved_name?(&1))
     |> maybe_whitelist(Console.conf(:groups_whitelist))
-    |> Enum.reject(&uncreatable?/1)
     |> Enum.reduce(transaction, fn group, xaction ->
       xaction
       |> add_operation({:group, group}, fn _ ->
@@ -591,9 +590,6 @@ defmodule Console.Services.Users do
     |> maybe_remove_members(groups)
   end
   defp hydrate_groups(transaction, _), do: transaction
-
-  # a reserved group can't be created, and an idp naming one mustn't fail the login, those already there still sync
-  defp uncreatable?(name), do: Group.reserved_name?(name) and is_nil(get_group_by_name(name))
 
   defp maybe_whitelist(groups, [_ | _] = whitelist) do
     set = MapSet.new(whitelist)

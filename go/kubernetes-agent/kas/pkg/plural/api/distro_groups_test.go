@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -20,10 +21,15 @@ type fakeDistroClient struct {
 	distro string
 	err    error
 	calls  int
+	// block, if set, holds an answer back until it is closed
+	block chan struct{}
 }
 
 func (f *fakeDistroClient) GetClusterDistro(_ context.Context, _ *consolepb.ClusterDistroRequest, _ ...grpc.CallOption) (*consolepb.ClusterDistroResponse, error) {
 	f.calls++
+	if f.block != nil {
+		<-f.block
+	}
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -107,6 +113,40 @@ func TestGrpcDistroSourceCaches(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "openshift", distro)
 	assert.Equal(t, 2, client.calls)
+}
+
+func TestGrpcDistroSourceCachesUnsetDistros(t *testing.T) {
+	client := &fakeDistroClient{}
+	source, clock := newDistroSource(client)
+	for range 3 {
+		distro, err := source.Distro(context.Background(), testClusterID)
+		require.NoError(t, err)
+		assert.Empty(t, distro)
+	}
+	assert.Equal(t, 1, client.calls)
+
+	client.distro = "eks"
+	clock.advance(distroUnsetRefreshInterval)
+	distro, err := source.Distro(context.Background(), testClusterID)
+	require.NoError(t, err)
+	assert.Equal(t, "eks", distro, "it is picked up soon after the cluster reports it")
+}
+
+func TestGrpcDistroSourceSharesConcurrentFetches(t *testing.T) {
+	client := &fakeDistroClient{distro: "eks", block: make(chan struct{})}
+	source, _ := newDistroSource(client)
+
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() {
+			distro, err := source.Distro(context.Background(), testClusterID)
+			assert.NoError(t, err)
+			assert.Equal(t, "eks", distro)
+		})
+	}
+	close(client.block)
+	wg.Wait()
+	assert.Equal(t, 1, client.calls)
 }
 
 func TestGrpcDistroSourceFailures(t *testing.T) {

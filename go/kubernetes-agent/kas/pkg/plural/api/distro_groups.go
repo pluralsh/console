@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"go.uber.org/zap"
+	"golang.org/x/sync/singleflight"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -19,8 +20,11 @@ import (
 const (
 	distroOpenshift = "openshift"
 
-	distroRefreshInterval = 5 * time.Minute
-	distroFetchTimeout    = 5 * time.Second
+	// distroRefreshInterval is long since a cluster's distro hardly ever changes.
+	distroRefreshInterval = time.Hour
+	// distroUnsetRefreshInterval is for clusters yet to report theirs, which they do on their first ping.
+	distroUnsetRefreshInterval = time.Minute
+	distroFetchTimeout         = 5 * time.Second
 	// distroFailureBackoff is how long after console failed to answer it isn't asked again, so requests don't each wait on it.
 	distroFailureBackoff = 5 * time.Second
 )
@@ -80,18 +84,29 @@ func lookupDistro(ctx context.Context, source DistroSource, clusterID string) (s
 	return source.Distro(ctx, clusterID)
 }
 
+// clusterDistro is what console last answered for a cluster, the name is empty if it doesn't know its distro yet.
 type clusterDistro struct {
 	name      string
 	fetchedAt time.Time
+}
+
+func (d clusterDistro) fresh(now time.Time) bool {
+	ttl := distroRefreshInterval
+	if d.name == "" {
+		ttl = distroUnsetRefreshInterval
+	}
+	return !d.fetchedAt.IsZero() && now.Sub(d.fetchedAt) < ttl
 }
 
 // GrpcDistroSource fetches distros from console's gRPC server (plrl.PluralServer/GetClusterDistro) and caches them.
 type GrpcDistroSource struct {
 	client consolepb.PluralServerClient
 	now    func() time.Time
+	// fetches has concurrent requests for a cluster share one call
+	fetches singleflight.Group
 
 	mu sync.Mutex
-	// distros only has clusters console knows the distro of, so it can't be grown with made up ids
+	// distros only has clusters console knows, so it can't be grown with made up ids
 	distros  map[string]clusterDistro
 	failedAt time.Time
 }
@@ -107,38 +122,49 @@ func NewGrpcDistroSource(conn grpc.ClientConnInterface) *GrpcDistroSource {
 func (s *GrpcDistroSource) Distro(ctx context.Context, clusterID string) (string, error) {
 	known, backoff := s.cached(clusterID)
 	switch {
-	case known.name != "" && (backoff || s.now().Sub(known.fetchedAt) < distroRefreshInterval):
+	case known.fresh(s.now()), backoff && known.name != "":
 		return known.name, nil
 	case backoff:
 		return "", errDistroUnavailable
 	}
 
-	// not locked while fetching, so a slow answer for one cluster doesn't hold up the others
-	fetchCtx, cancel := context.WithTimeout(ctx, distroFetchTimeout)
-	defer cancel()
-	resp, err := s.client.GetClusterDistro(fetchCtx, &consolepb.ClusterDistroRequest{Id: clusterID})
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err != nil {
-		// neither an unknown cluster nor a caller who left say anything of console's health
-		if status.Code(err) != codes.NotFound && ctx.Err() == nil {
-			s.failedAt = s.now()
+	distro, err, _ := s.fetches.Do(clusterID, func() (any, error) {
+		// a request which waited on a fetch that just finished doesn't need another
+		if known, _ := s.cached(clusterID); known.fresh(s.now()) {
+			return known.name, nil
 		}
-		// a cluster's distro hardly ever changes, so the last known one is good while console is unavailable
+		// shared, so it must outlive the request that happened to start it
+		return s.fetch(context.WithoutCancel(ctx), clusterID)
+	})
+	if err != nil {
+		// the last known one is good while console is unavailable
 		if known.name != "" && status.Code(err) != codes.NotFound {
 			return known.name, nil
 		}
 		return "", err
 	}
+	return distro.(string), nil
+}
 
-	if resp.GetDistro() != "" {
-		s.distros[clusterID] = clusterDistro{name: resp.GetDistro(), fetchedAt: s.now()}
+func (s *GrpcDistroSource) fetch(ctx context.Context, clusterID string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, distroFetchTimeout)
+	defer cancel()
+	resp, err := s.client.GetClusterDistro(ctx, &consolepb.ClusterDistroRequest{Id: clusterID})
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err != nil {
+		// an unknown cluster says nothing of console's health
+		if status.Code(err) != codes.NotFound {
+			s.failedAt = s.now()
+		}
+		return "", err
 	}
+	s.distros[clusterID] = clusterDistro{name: resp.GetDistro(), fetchedAt: s.now()}
 	return resp.GetDistro(), nil
 }
 
-// cached is the last distro known of a cluster, and whether console failed too recently to be asked again.
+// cached is what console last answered for a cluster, and whether console failed too recently to be asked again.
 func (s *GrpcDistroSource) cached(clusterID string) (clusterDistro, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
