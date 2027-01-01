@@ -455,7 +455,7 @@ export const docsStructure: DocSection[] = [
         title: 'Plural Flows',
         sections: [
           { path: 'create-a-flow', title: 'Create a flow' },
-          { path: 'flow-ai', title: 'Plural AI and Flows' },
+          { path: 'workbenches', title: 'Link workbenches to flows' },
           { path: 'preview-environments', title: 'Preview Environments' },
           {
             path: 'scm-webhooks-and-pr-linking',
@@ -504,6 +504,11 @@ export const docsStructure: DocSection[] = [
  *
  * */
 export const redirects = [
+  {
+    source: '/plural-features/flows/flow-ai',
+    destination: '/plural-features/flows/workbenches',
+    permanent: true,
+  },
   {
     source: '/plural-features/pr-automation/ai-based-pr-automations',
     destination:
