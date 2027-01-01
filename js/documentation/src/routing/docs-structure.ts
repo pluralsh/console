@@ -409,11 +409,44 @@ export const docsStructure: DocSection[] = [
         ],
       },
       {
-        path: 'service-catalog',
-        title: 'Service catalog',
+        path: 'self-service',
+        title: 'Self service',
         sections: [
-          { path: 'creation', title: 'Creating your own catalog' },
-          { path: 'contribution-program', title: 'Contribution program' },
+          {
+            path: 'service-catalog',
+            title: 'Service catalog',
+            sections: [
+              { path: 'creation', title: 'Creating your own catalog' },
+              { path: 'contribution-program', title: 'Contribution program' },
+            ],
+          },
+          {
+            path: 'pr-automation',
+            title: 'Pull request automation',
+            sections: [
+              { path: 'crds', title: 'PR automation custom resources' },
+              {
+                path: 'governance',
+                title: 'PR Governance Controller',
+                sections: [
+                  { path: 'servicenow', title: 'ServiceNow Governance' },
+                  { path: 'webhook', title: 'Custom Webhook Governance' },
+                ],
+              },
+              {
+                path: 'ai-based-pr-automations',
+                title: 'Prompt-to-PR Automations',
+              },
+              {
+                path: 'description-patterns',
+                title: 'PR Description Patterns',
+              },
+              { path: 'testing', title: 'PR automation testing' },
+              { path: 'lua', title: 'Lua-based Pre-Processing' },
+              { path: 'pipelines', title: 'PR automation pipelines' },
+              { path: 'filters', title: 'Liquid Filters in PR Automation' },
+            ],
+          },
         ],
       },
       { path: 'kubernetes-dashboard', title: 'Kubernetes dashboard' },
@@ -424,8 +457,6 @@ export const docsStructure: DocSection[] = [
           { path: 'create-a-flow', title: 'Create a flow' },
           { path: 'flow-ai', title: 'Plural AI and Flows' },
           { path: 'preview-environments', title: 'Preview Environments' },
-          { path: 'mcp', title: 'Flow MCP Server Integration' },
-          { path: 'mcp-auth', title: 'Flow MCP Server Authentication' },
           {
             path: 'scm-webhooks-and-pr-linking',
             title: 'SCM webhooks and PR linking',
@@ -447,30 +478,6 @@ export const docsStructure: DocSection[] = [
               { path: 'grafana', title: 'Grafana' },
             ],
           },
-        ],
-      },
-      {
-        path: 'pr-automation',
-        title: 'Pull request automation',
-        sections: [
-          { path: 'crds', title: 'PR automation custom resources' },
-          {
-            path: 'governance',
-            title: 'PR Governance Controller',
-            sections: [
-              { path: 'servicenow', title: 'ServiceNow Governance' },
-              { path: 'webhook', title: 'Custom Webhook Governance' },
-            ],
-          },
-          {
-            path: 'ai-based-pr-automations',
-            title: 'Prompt-to-PR Automations',
-          },
-          { path: 'description-patterns', title: 'PR Description Patterns' },
-          { path: 'testing', title: 'PR automation testing' },
-          { path: 'lua', title: 'Lua-based Pre-Processing' },
-          { path: 'pipelines', title: 'PR automation pipelines' },
-          { path: 'filters', title: 'Liquid Filters in PR Automation' },
         ],
       },
       {
@@ -497,6 +504,91 @@ export const docsStructure: DocSection[] = [
  *
  * */
 export const redirects = [
+  {
+    source: '/plural-features/pr-automation/ai-based-pr-automations',
+    destination:
+      '/plural-features/self-service/pr-automation/ai-based-pr-automations',
+    permanent: true,
+  },
+  {
+    source: '/plural-features/pr-automation/crds',
+    destination: '/plural-features/self-service/pr-automation/crds',
+    permanent: true,
+  },
+  {
+    source: '/plural-features/pr-automation/description-patterns',
+    destination:
+      '/plural-features/self-service/pr-automation/description-patterns',
+    permanent: true,
+  },
+  {
+    source: '/plural-features/pr-automation/filters',
+    destination: '/plural-features/self-service/pr-automation/filters',
+    permanent: true,
+  },
+  {
+    source: '/plural-features/pr-automation/governance',
+    destination: '/plural-features/self-service/pr-automation/governance',
+    permanent: true,
+  },
+  {
+    source: '/plural-features/pr-automation/governance/servicenow',
+    destination:
+      '/plural-features/self-service/pr-automation/governance/servicenow',
+    permanent: true,
+  },
+  {
+    source: '/plural-features/pr-automation/governance/webhook',
+    destination:
+      '/plural-features/self-service/pr-automation/governance/webhook',
+    permanent: true,
+  },
+  {
+    source: '/plural-features/pr-automation',
+    destination: '/plural-features/self-service/pr-automation',
+    permanent: true,
+  },
+  {
+    source: '/plural-features/pr-automation/lua',
+    destination: '/plural-features/self-service/pr-automation/lua',
+    permanent: true,
+  },
+  {
+    source: '/plural-features/pr-automation/pipelines',
+    destination: '/plural-features/self-service/pr-automation/pipelines',
+    permanent: true,
+  },
+  {
+    source: '/plural-features/pr-automation/testing',
+    destination: '/plural-features/self-service/pr-automation/testing',
+    permanent: true,
+  },
+  {
+    source: '/plural-features/service-catalog/contribution-program',
+    destination:
+      '/plural-features/self-service/service-catalog/contribution-program',
+    permanent: true,
+  },
+  {
+    source: '/plural-features/service-catalog/creation',
+    destination: '/plural-features/self-service/service-catalog/creation',
+    permanent: true,
+  },
+  {
+    source: '/plural-features/service-catalog',
+    destination: '/plural-features/self-service/service-catalog',
+    permanent: true,
+  },
+  {
+    source: '/plural-features/flows/mcp',
+    destination: '/plural-features/workbenches/integrations/tools/mcp',
+    permanent: true,
+  },
+  {
+    source: '/plural-features/flows/mcp-auth',
+    destination: '/plural-features/workbenches/integrations/tools/mcp',
+    permanent: true,
+  },
   {
     source: '/plural-features/plural-ai',
     destination: '/plural-features/workbenches',
@@ -746,17 +838,18 @@ export const redirects = [
   },
   {
     source: '/service-catalog/creation',
-    destination: '/plural-features/service-catalog/creation',
+    destination: '/plural-features/self-service/service-catalog/creation',
     permanent: true,
   },
   {
     source: '/service-catalog/contributing',
-    destination: '/plural-features/service-catalog/contribution-program',
+    destination:
+      '/plural-features/self-service/service-catalog/contribution-program',
     permanent: true,
   },
   {
     source: '/service-catalog/overview',
-    destination: '/plural-features/service-catalog',
+    destination: '/plural-features/self-service/service-catalog',
     permanent: true,
   },
   {
@@ -806,22 +899,22 @@ export const redirects = [
   },
   {
     source: '/deployments/pr/crds',
-    destination: '/plural-features/pr-automation/crds',
+    destination: '/plural-features/self-service/pr-automation/crds',
     permanent: true,
   },
   {
     source: '/deployments/pr/testing',
-    destination: '/plural-features/pr-automation/testing',
+    destination: '/plural-features/self-service/pr-automation/testing',
     permanent: true,
   },
   {
     source: '/deployments/pr/pipelines',
-    destination: '/plural-features/pr-automation/pipelines',
+    destination: '/plural-features/self-service/pr-automation/pipelines',
     permanent: true,
   },
   {
     source: '/deployments/pr-automation',
-    destination: '/plural-features/pr-automation',
+    destination: '/plural-features/self-service/pr-automation',
     permanent: true,
   },
   {

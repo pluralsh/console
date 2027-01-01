@@ -21,7 +21,7 @@ Plural solves this by:
 
 There are two ways to accomplish a pipeline with Plural:
 
-* Deterministic [PR Automation](/plural-features/pr-automation/crds)-based pipelining
+* Deterministic [PR Automation](/plural-features/self-service/pr-automation/crds)-based pipelining
 * AI-based PR pipelining
 
 The main difference is that the second uses prompting plus lightweight coding agents to make the YAML changes needed to promote your software. Since these are usually small config changes, this approach is very reliable and often much easier to set up for developers of all skill levels, but for teams that want the security of determinism, that option is available as well.

@@ -25,7 +25,6 @@ It provides several key benefits:
 Because it gives us a clear boundary for what's related to what, and what a user is permitted to look into, we can use it as a decision point within Plural AI to provide a powerful copilot experience that helps end developers understand their infrastructure.  This includes:
 
 * Pre-made tool calls to query data about their services/clusters/etc
-* The ability to call out to Model Context Protocol (MCP) servers for external operations tasks
 * A built-in knowledge graph layer to continuously enrich the context available to the AI
 
 Plural Flows can also vector index PRs, query app log data, and respond to incoming alerts, extending our AI insight engine into a general troubleshooting tool for application code errors alongside its built-in support for Kubernetes misconfiguration.

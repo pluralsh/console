@@ -26,5 +26,3 @@ In particular, Flows come pre-baked with:
 * A knowledge graph the AI can use to remember past incidents and how they were previously resolved in the event of a repeat issue.
 
 All of these give the AI knowledge of live Kubernetes state, runtime information about the containers running in the Flow, and historical code changes that might have impacted the services within it.
-
-Finally, Plural Flows can also interact with MCP servers, which can be used to implement various operational tasks and replace a lot of internal admin portals for basic data correction tasks.
