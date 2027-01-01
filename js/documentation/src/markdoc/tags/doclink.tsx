@@ -118,11 +118,9 @@ const oldDocIDtoRouteMap: Record<string, string> = {
   plural_features_service_catalog_contribution_program:
     '/plural-features/service-catalog/contribution-program',
   plural_features_kubernetes_dashboard: '/plural-features/kubernetes-dashboard',
-  plural_features_plural_ai: '/plural-features/plural-ai',
-  plural_features_plural_ai_setup:
-    '/plural-features/plural-ai/multi-model-configuration',
-  plural_features_plural_ai_architecture: '/plural-features/plural-ai',
-  plural_features_plural_ai_cost: '/plural-features/plural-ai',
+  plural_features_workbenches: '/plural-features/workbenches',
+  plural_features_workbenches_configure_ai_model_access:
+    '/plural-features/workbenches/configure-ai-model-access',
   plural_features_pr_automation: '/plural-features/pr-automation',
   plural_features_pr_automation_crds: '/plural-features/pr-automation/crds',
   plural_features_pr_automation_testing:

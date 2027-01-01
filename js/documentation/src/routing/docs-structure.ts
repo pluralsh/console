@@ -164,7 +164,29 @@ export const docsStructure: DocSection[] = [
             ],
           },
           { path: 'configuration', title: 'Setting up a workbench' },
+          {
+            path: 'configure-ai-model-access',
+            title: 'Configure AI model access',
+          },
           { path: 'coding-agent', title: 'Coding agent' },
+          {
+            path: 'ai-agent',
+            title: 'AI Background Agent',
+            sections: [
+              {
+                path: 'configure-agent',
+                title: 'Agent configuration and usage',
+              },
+              {
+                path: 'repository-prebake',
+                title: 'Prebaked repositories',
+              },
+              {
+                path: 'remote-browser',
+                title: 'Remote browser setup',
+              },
+            ],
+          },
           {
             path: 'integrations',
             title: 'Integrations',
@@ -321,10 +343,18 @@ export const docsStructure: DocSection[] = [
           },
           { path: 'global-service', title: 'Global services' },
           {
+            path: 'secret-configuration',
+            title: 'Secret configuration',
+          },
+          {
             path: 'observer',
             title: 'Plural Observers in Continuous Deployment',
           },
           { path: 'pipelines', title: 'Pipelines' },
+          {
+            path: 'sentinels',
+            title: 'At-Scale Infrastructure Testing with Sentinels',
+          },
           {
             path: 'github-actions-ci',
             title: 'Integration with Github Actions/CI',
@@ -366,14 +396,6 @@ export const docsStructure: DocSection[] = [
         ],
       },
       {
-        path: 'service-catalog',
-        title: 'Service catalog',
-        sections: [
-          { path: 'creation', title: 'Creating your own catalog' },
-          { path: 'contribution-program', title: 'Contribution program' },
-        ],
-      },
-      {
         path: 'policy-management',
         title: 'Policy management',
         sections: [
@@ -386,39 +408,15 @@ export const docsStructure: DocSection[] = [
           { path: 'common-use-cases', title: 'Common use cases' },
         ],
       },
-      { path: 'kubernetes-dashboard', title: 'Kubernetes dashboard' },
       {
-        path: 'plural-ai',
-        title: 'Plural AI',
+        path: 'service-catalog',
+        title: 'Service catalog',
         sections: [
-          {
-            path: 'ai-agent',
-            title: 'AI Background Agent',
-            sections: [
-              {
-                path: 'configure-agent',
-                title: 'Agent configuration and usage',
-              },
-              {
-                path: 'repository-prebake',
-                title: 'Prebaked repositories',
-              },
-              {
-                path: 'remote-browser',
-                title: 'Remote browser setup',
-              },
-            ],
-          },
-          {
-            path: 'sentinels',
-            title: 'At-Scale Infrastructure Testing with Sentinels',
-          },
-          {
-            path: 'multi-model-configuration',
-            title: 'Set Up and Configure Plural AI',
-          },
+          { path: 'creation', title: 'Creating your own catalog' },
+          { path: 'contribution-program', title: 'Contribution program' },
         ],
       },
+      { path: 'kubernetes-dashboard', title: 'Kubernetes dashboard' },
       {
         path: 'flows',
         title: 'Plural Flows',
@@ -499,6 +497,41 @@ export const docsStructure: DocSection[] = [
  *
  * */
 export const redirects = [
+  {
+    source: '/plural-features/plural-ai',
+    destination: '/plural-features/workbenches',
+    permanent: true,
+  },
+  {
+    source: '/plural-features/plural-ai/ai-agent',
+    destination: '/plural-features/workbenches/ai-agent',
+    permanent: true,
+  },
+  {
+    source: '/plural-features/plural-ai/ai-agent/configure-agent',
+    destination: '/plural-features/workbenches/ai-agent/configure-agent',
+    permanent: true,
+  },
+  {
+    source: '/plural-features/plural-ai/ai-agent/repository-prebake',
+    destination: '/plural-features/workbenches/ai-agent/repository-prebake',
+    permanent: true,
+  },
+  {
+    source: '/plural-features/plural-ai/ai-agent/remote-browser',
+    destination: '/plural-features/workbenches/ai-agent/remote-browser',
+    permanent: true,
+  },
+  {
+    source: '/plural-features/plural-ai/multi-model-configuration',
+    destination: '/plural-features/workbenches/configure-ai-model-access',
+    permanent: true,
+  },
+  {
+    source: '/plural-features/plural-ai/sentinels',
+    destination: '/plural-features/continuous-deployment/sentinels',
+    permanent: true,
+  },
   {
     source: '/plural-features/devboxes',
     destination: '/plural-features/workbenches/devboxes',
@@ -733,42 +766,42 @@ export const redirects = [
   },
   {
     source: '/ai/setup',
-    destination: '/plural-features/plural-ai/multi-model-configuration',
+    destination: '/plural-features/workbenches/configure-ai-model-access',
     permanent: true,
   },
   {
     source: '/plural-features/plural-ai/setup',
-    destination: '/plural-features/plural-ai/multi-model-configuration',
+    destination: '/plural-features/workbenches/configure-ai-model-access',
     permanent: true,
   },
   {
     source: '/ai/architecture',
-    destination: '/plural-features/plural-ai',
+    destination: '/plural-features/workbenches',
     permanent: true,
   },
   {
     source: '/ai/cost',
-    destination: '/plural-features/plural-ai',
+    destination: '/plural-features/workbenches',
     permanent: true,
   },
   {
     source: '/plural-features/plural-ai/architecture',
-    destination: '/plural-features/plural-ai',
+    destination: '/plural-features/workbenches',
     permanent: true,
   },
   {
     source: '/plural-features/plural-ai/arch-diagram',
-    destination: '/plural-features/plural-ai',
+    destination: '/plural-features/workbenches',
     permanent: true,
   },
   {
     source: '/plural-features/plural-ai/cost',
-    destination: '/plural-features/plural-ai',
+    destination: '/plural-features/workbenches',
     permanent: true,
   },
   {
     source: '/ai/overview',
-    destination: '/plural-features/plural-ai',
+    destination: '/plural-features/workbenches',
     permanent: true,
   },
   {

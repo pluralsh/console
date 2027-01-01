@@ -155,7 +155,7 @@ Gates serve as checkpoints between pipeline stages, ensuring a change is safe to
 1. APPROVAL - manual sign-off in the Plural UI.
 2. WINDOW - time-based constraint for promotion
 3. JOB - allows you to run a dedicated integration test job on a cluster
-4. SENTINEL - run a full [Plural Sentinel](/plural-features/plural-ai/sentinels) to blast integration tests throughout your infrastructure. Useful for wide testing, e.g. when you're doing cluster upgrades throughout your dev fleet.
+4. SENTINEL - run a full [Plural Sentinel](/plural-features/continuous-deployment/sentinels) to blast integration tests throughout your infrastructure. Useful for wide testing, e.g. when you're doing cluster upgrades throughout your dev fleet.
 
 {% callout severity="info" %}
 We often use Pipelines to manage fleet-wide promotions, for instance mass cluster upgrades, or mass Kubernetes operator upgrades. A GitOps approach is ideal for those one-to-many deployment scenarios, and the Sentinel promotion gate pairs naturally with it, giving you a mass test lifecycle to confirm those changes rather than just executing them.
