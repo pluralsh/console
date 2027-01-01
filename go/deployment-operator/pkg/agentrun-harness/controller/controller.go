@@ -46,7 +46,7 @@ func (in *agentRunController) Start(ctx context.Context) (retErr error) {
 		}
 
 		// Make sure to always run postStart before exiting
-		in.postStart(retErr)
+		in.postStart(ctx, retErr)
 	}()
 
 	if retErr = in.prepare(ctx); retErr != nil {
@@ -146,7 +146,7 @@ func (in *agentRunController) prepare(ctx context.Context) error {
 }
 
 // completeAgentRun updates the agent run status in the Console API
-func (in *agentRunController) completeAgentRun(status gqlclient.AgentRunStatus, agentRunErr error) error {
+func (in *agentRunController) completeAgentRun(ctx context.Context, status gqlclient.AgentRunStatus, agentRunErr error) error {
 	var errorMsg *string
 	if agentRunErr != nil {
 		errorMsg = new(agentRunErr.Error())
@@ -157,8 +157,17 @@ func (in *agentRunController) completeAgentRun(status gqlclient.AgentRunStatus, 
 		Error:  errorMsg,
 	}
 
-	_, err := in.updateAgentRun(context.Background(), statusAttrs)
-	return err
+	for {
+		in.flushPendingToolCalls()
+		run, err := in.updateAgentRun(context.Background(), statusAttrs)
+		if err != nil || status != gqlclient.AgentRunStatusSuccessful || run == nil || run.Status != gqlclient.AgentRunStatusRunning {
+			return err
+		}
+		// The Console serialized a live continuation ahead of our final update.
+		if err := in.verifyAnalysis(ctx, true); err != nil {
+			return err
+		}
+	}
 }
 
 func (in *agentRunController) updateAgentRun(ctx context.Context, attrs gqlclient.AgentRunStatusAttributes) (*gqlclient.AgentRunUpdateFragment, error) {
@@ -292,6 +301,15 @@ func (in *agentRunController) runBabysitPR(ctx context.Context, callback func(ct
 	agentRun, err := in.updateAgentRun(ctx, gqlclient.AgentRunStatusAttributes{Status: gqlclient.AgentRunStatusBabysitting})
 	if err != nil {
 		klog.ErrorS(err, "failed to update agent run status during babysit")
+		return false
+	}
+
+	if agentRun.Status == gqlclient.AgentRunStatusRunning {
+		// A continuation arrived between the last prompt poll and this status update.
+		if err := in.verifyAnalysis(ctx, true); err != nil {
+			in.errChan <- err
+			return true
+		}
 		return false
 	}
 

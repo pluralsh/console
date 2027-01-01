@@ -71,6 +71,7 @@ defmodule Console.GraphQl.Deployments.Agent do
 
   input_object :agent_run_status_attributes do
     field :status,           non_null(:agent_run_status), description: "the status of this agent run"
+    field :prompt_id,        :id, description: "the queued prompt the harness is starting"
     field :messages,         list_of(:agent_message_attributes),
       description: "ignored, messages are created with createAgentMessage",
       deprecate: "use createAgentMessage instead"

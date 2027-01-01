@@ -608,6 +608,8 @@ type AgentRunRepositoryEdge struct {
 type AgentRunStatusAttributes struct {
 	// the status of this agent run
 	Status AgentRunStatus `json:"status"`
+	// the queued prompt the harness is starting
+	PromptID *string `json:"promptId,omitempty"`
 	// ignored, messages are created with createAgentMessage
 	Messages []*AgentMessageAttributes `json:"messages,omitempty"`
 	// the error reason of the agent run

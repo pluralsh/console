@@ -30,6 +30,12 @@ This section records the **original user prompt** for this agent run. It is embe
 ---
 {{ end }}
 
+{{ if .Followup }}
+## Follow-up analysis
+
+This turn continues a previous analysis. The earlier report is no longer valid. Before finishing, call the Plural MCP tool `updateAgentRunAnalysis` again with a fresh summary and detailed analysis of this turn.
+{{ end }}
+
 {{ if .PrebakedRepositories }}
 - Work in the assigned repository directory. You MAY also read the additional local repositories listed above.
 {{ else }}

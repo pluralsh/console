@@ -38,6 +38,7 @@ This run adds work to an existing pull request. The repository is already checke
 - Do **not** create or switch to a branch.
 - Do **not** open another pull request.
 - When the changes are complete, call Plural MCP `createCommit` to stage, commit, and push them to the current branch.
+- The previous analysis is no longer valid. Before finishing, call Plural MCP `updateAgentRunAnalysis` again with a fresh summary and detailed analysis of this turn.
 {{ end }}
 
 {{ if .PrebakedRepositories }}

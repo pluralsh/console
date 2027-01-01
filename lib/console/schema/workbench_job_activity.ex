@@ -36,6 +36,9 @@ defmodule Console.Schema.WorkbenchJobActivity do
       field :call_id,   :string
       field :name,      :string
       field :arguments, :map
+      field :live_followup, :boolean, default: false
+      # Run usage is cumulative. Keep the baseline with the call so an engine restart can still account for this turn.
+      embeds_one :starting_usage, Console.Schema.AIUsage, on_replace: :update
     end
 
     embeds_one :result, WorkbenchJobResult, on_replace: :update, primary_key: false do
@@ -125,6 +128,10 @@ defmodule Console.Schema.WorkbenchJobActivity do
     from(a in query, where: a.agent_run_id == ^agent_run_id)
   end
 
+  def live_followups(query \\ __MODULE__) do
+    from(a in query, where: a.tool_call["live_followup"] == true)
+  end
+
   def for_status(query \\ __MODULE__, status) do
     from(a in query, where: a.status == ^status)
   end
@@ -151,11 +158,18 @@ defmodule Console.Schema.WorkbenchJobActivity do
     |> cast(attrs, @valid)
     |> sanitize_text([:prompt])
     |> cast_embed(:result, with: &result_changeset/2)
-    |> cast_embed(:tool_call, with: &tool_call_changeset/2)
+    |> cast_embed(:tool_call, with: &activity_tool_call_changeset/2)
     |> foreign_key_constraint(:workbench_job_id)
     |> foreign_key_constraint(:agent_run_id)
     |> foreign_key_constraint(:user_id)
     |> validate_required([:status, :type, :prompt, :workbench_job_id])
+  end
+
+  defp activity_tool_call_changeset(model, attrs) do
+    model
+    |> tool_call_changeset(attrs)
+    |> cast(attrs, [:live_followup])
+    |> cast_embed(:starting_usage)
   end
 
   def tool_call_changeset(model, attrs) do

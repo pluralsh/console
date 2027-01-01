@@ -288,13 +288,16 @@ defmodule Console.GraphQL.Queries.Deployments.AgentQueriesTest do
       """, %{"id" => run.id}, %{cluster: cluster})
     end
 
-    test "it exposes the workbench job when the run is linked to a workbench activity" do
+    test "it exposes the latest workbench job when a run has multiple coding activities" do
       user = insert(:user)
       workbench = insert(:workbench, name: "infra-debugger")
       job = insert(:workbench_job, workbench: workbench)
       activity = insert(:workbench_job_activity, workbench_job: job, type: :coding)
       run = insert(:agent_run, user: user)
 
+      previous_job = insert(:workbench_job, workbench: workbench)
+      previous = insert(:workbench_job_activity, workbench_job: previous_job, type: :coding)
+      {:ok, _} = Workbenches.associate_agent_run(previous, run.id)
       {:ok, _} = Workbenches.associate_agent_run(activity, run.id)
 
       {:ok, %{data: %{"agentRun" => found}}} = run_query("""

@@ -366,12 +366,9 @@ defmodule Console.AI.Workbench.Engine do
     end
   end
 
-  defp do_spawn_activity(%AgentRun{} = run, %__MODULE__{job: job}) do
-    case Repo.preload(run, [:workbench_job_activity], force: true) do
-      %AgentRun{workbench_job_activity: %WorkbenchJobActivity{} = activity} -> AgentRuns.await(activity, job)
-      _ -> {:error, "agent run #{run.id} is not associated with a workbench activity"}
-    end
-  end
+  defp do_spawn_activity(%AgentRun{activity: %WorkbenchJobActivity{} = activity}, %__MODULE__{job: job}),
+    do: AgentRuns.await(activity, job)
+  defp do_spawn_activity(%AgentRun{id: id}, _), do: {:error, "agent run #{id} is not associated with a workbench activity"}
 
   defp do_spawn_activity(
          %SkillBackfill{prompt: prompt} = call,

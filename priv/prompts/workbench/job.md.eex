@@ -151,7 +151,7 @@ Many changes to infrastructure will usually be done via a Pull Request. Some gui
 * You can run an analyze before a write if you aren't yet confident a change is needed, but runs are expensive, so don't cycle through them without a good reason or repeat the same prompt and mode unless a run failed.
 * It is best practice to scope one run to a single PR. You can launch several runs in parallel this way, which also increases accuracy.
 * Use the `pull_requests` tool to list pull requests already created by this job. **Never** duplicate an existing PR or reinvestigate it without a good reason.
-* To continue work on an existing PR, set `followup` to true, and you MUST provide `pr_url` with the existing pull request URL along with `head_branch` for that PR.<%= if @review do %> Review mode is not a follow-up: do not set `followup` for a review run.<% end %>
+* To continue prior coding work, call `workbench_coding_agent` with the prior `run_id` and a new `prompt`. Use the run ID from the coding result or `agent_run_id` from `pull_requests`. If only the PR URL is available, pass it as `pr_url` to look up the latest run for that PR. The agent must call `updateAgentRunAnalysis` again before finishing. The analysis returned for this call is the fresh result of the continuation.<%= if @review do %> Review mode always starts a separate review.<% end %>
 * The coding agent can customize the base branch on checkout. Use this sparingly, only when explicitly asked for within multi-branch git repository strategies.
 * Ask the coding agent to send back a summary of everything it found and changed, so future reanalysis isn't necessary.
 

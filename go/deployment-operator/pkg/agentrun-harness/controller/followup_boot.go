@@ -15,9 +15,9 @@ import (
 // API stays the original task; only the turn text / attachments are replaced
 // so Run()/ResumeFollowup feeds the pending user message.
 //
-// lastPromptSeq is advanced so approval/babysit loops do not redisatch it.
+// lastPromptSeq is advanced so approval/babysit loops do not redispatch it.
 //
-// Returns false for workbench PR follow-ups (Followup without a session),
+// Returns false for legacy PR follow-ups without a queued prompt,
 // which cold-start as TurnKindInitial using AgentRun.prompt.
 func (in *agentRunController) applyFollowupBootPrompt() bool {
 	if in.agentRun == nil || !in.agentRun.Followup {
@@ -63,8 +63,7 @@ func (in *agentRunController) requireFollowupBootPrompt(resumeFollowup bool) err
 // restoreFollowupSession downloads and restores the uploaded session archive
 // when this run is a follow-up with a session URL.
 //
-// Workbench PR follow-ups create new runs with Followup=true but no prior
-// session upload; those cold-start without restore. Terminal reprompts already
+// Legacy PR follow-ups may have no prior session upload and cold-start without restore. Terminal reprompts already
 // validate a session exists server-side before requeueing.
 func (in *agentRunController) restoreFollowupSession(ctx context.Context) error {
 	if in.agentRun == nil || !in.agentRun.Followup {

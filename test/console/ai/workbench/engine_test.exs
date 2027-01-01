@@ -524,7 +524,7 @@ defmodule Console.AI.Workbench.EngineTest do
       assert result.status == :successful
     end
 
-    test "spawns coding agents directly and resolves their activities once the run completes" do
+    test "awaits each coding turn on its own activity and preserves the previous result" do
       deployment_settings(
         logging: %{enabled: true, driver: :elastic, elastic: es_settings()},
         ai: %{
@@ -540,6 +540,10 @@ defmodule Console.AI.Workbench.EngineTest do
       )
 
       me = self()
+      stub(Console, :conf, fn
+        :object_store -> true
+        key -> Mimic.call_original(Console, :conf, [key])
+      end)
 
       expect_reqllm_completion(fn _, opts ->
         names = Enum.map(opts[:plural], &Tool.name/1)
@@ -563,7 +567,16 @@ defmodule Console.AI.Workbench.EngineTest do
       end)
 
       expect_reqllm_completion(fn messages, _ ->
-        send(me, {:coding_result, Enum.find(messages, &match?({:tool, _, %{call_id: "coding-1"}}, &1))})
+        {:tool, content, _} = Enum.find(messages, &match?({:tool, _, %{call_id: "coding-1"}}, &1))
+        assert content =~ "original analysis"
+        [_, id] = Regex.run(~r/Agent run ID: ([0-9a-f-]+)/, content)
+        {:ok, "add regression coverage", [
+          %Tool{id: "coding-2", name: "workbench_coding_agent", arguments: %{"run_id" => id, "prompt" => "add regression coverage"}}
+        ]}
+      end)
+
+      expect_reqllm_completion(fn messages, _ ->
+        send(me, {:coding_result, Enum.find(messages, &match?({:tool, _, %{call_id: "coding-2"}}, &1))})
 
         {:ok, "complete", [
           %Tool{
@@ -582,7 +595,9 @@ defmodule Console.AI.Workbench.EngineTest do
 
       spawn_link(fn ->
         {:ok, engine} = Engine.new(job)
-        send(me, {:result, Engine.run(engine)})
+        result = Engine.run(engine)
+        {:ok, heartbeat} = Heartbeat.start_link(job)
+        send(me, {:result, result, :sys.get_state(heartbeat).usage})
       end)
 
       activity = wait_for_coding_activity(job.id)
@@ -590,13 +605,29 @@ defmodule Console.AI.Workbench.EngineTest do
       wait_for_run_subscriber(run.id)
 
       pr = insert(:pull_request, agent_run: run, url: "https://github.com/pluralsh/console/pull/1234")
-      {:ok, run} = update_record(run, %{status: :successful})
+      insert(:agent_run_upload, agent_run: run)
+      {:ok, run} = update_record(run, %{status: :successful, usage: %{total_tokens: 10}, analysis: %{summary: "first turn", analysis: "original analysis"}})
       Recurse.handle_event(%Console.PubSub.AgentRunUpdated{item: run})
+
+      followup = wait_for_coding_activity(job.id, "coding-2")
+      assert followup.agent_run_id == run.id
+      assert refetch(run).analysis == nil
+      wait_for_run_subscriber(run.id)
+      original = refetch(activity)
+      # A delayed notification from the first turn cannot complete the second one.
+      Activity.publish(run)
+      refute_receive {:coding_result, _}, 50
+      {:ok, updated} = update_record(refetch(run), %{status: :successful, usage: %{total_tokens: 16}, analysis: %{summary: "second turn", analysis: "regression now covers it"}})
+      Recurse.handle_event(%Console.PubSub.AgentRunUpdated{item: updated})
 
       assert_receive {:coding_result, {:tool, content, _}}, :timer.seconds(20)
       assert content =~ pr.url
+      assert content =~ "regression now covers it"
+      refute content =~ "original analysis"
+      assert refetch(followup).result.output =~ "regression now covers it"
+      assert original == refetch(activity)
 
-      assert_receive {:result, {:ok, result}}, :timer.seconds(20)
+      assert_receive {:result, {:ok, result}, %{total_tokens: 16}}, :timer.seconds(20)
       assert result.status == :successful
 
       activity = refetch(activity)
@@ -1013,17 +1044,18 @@ defmodule Console.AI.Workbench.EngineTest do
     end
   end
 
-  defp wait_for_coding_activity(job_id, attempts \\ 100)
-  defp wait_for_coding_activity(_, 0), do: flunk("timed out waiting for coding activity")
-  defp wait_for_coding_activity(job_id, attempts) do
+  defp wait_for_coding_activity(job_id, call_id \\ "coding-1", attempts \\ 100)
+  defp wait_for_coding_activity(_, _, 0), do: flunk("timed out waiting for coding activity")
+  defp wait_for_coding_activity(job_id, call_id, attempts) do
     Console.Schema.WorkbenchJobActivity.for_workbench_job(job_id)
     |> Console.Schema.WorkbenchJobActivity.for_type(:coding)
-    |> Repo.one()
+    |> Repo.all()
+    |> Enum.find(&match?(%{tool_call: %{call_id: ^call_id}, agent_run_id: id} when is_binary(id), &1))
     |> case do
-      %{agent_run_id: id} = activity when is_binary(id) -> activity
-      _ ->
+      nil ->
         Process.sleep(50)
-        wait_for_coding_activity(job_id, attempts - 1)
+        wait_for_coding_activity(job_id, call_id, attempts - 1)
+      activity -> activity
     end
   end
 

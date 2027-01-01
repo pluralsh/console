@@ -1,4 +1,4 @@
-The coding agent completed its task.  Here are the results:
+The coding agent completed its task. Agent run ID: <%= @run_id %>
 
 <%= if @analysis do %>
 # Analysis
@@ -14,7 +14,7 @@ This is an overall analysis of what the agent has found and done.
 <% end %>
 
 <%= if is_list(@pull_requests) and length(@pull_requests) > 0 do %>
-We've also created <%= length(@pull_requests) %> pull requests, here's the details for each:
+Pull requests associated with this run (<%= length(@pull_requests) %>)
 
 <%= for pr <- @pull_requests do %>
 ## PR URL
